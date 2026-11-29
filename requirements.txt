@@ -1,0 +1,20 @@
+# Full pipeline (training, agents, tests and local dashboard).
+# CPU-only PyTorch wheels keep CI fast:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+numpy>=1.26.3,<2.4
+pandas>=2.2,<2.4
+pyarrow>=17,<26
+scipy>=1.11
+scikit-learn>=1.5
+statsmodels>=0.14.2
+torch>=2.4
+shap>=0.46
+langgraph>=1.0,<2
+requests>=2.31
+python-dotenv>=1.0
+joblib>=1.4
+matplotlib>=3.8
+streamlit>=1.50
+plotly>=6.0
+hopsworks[python]>=5.0,<6
+pytest>=8
