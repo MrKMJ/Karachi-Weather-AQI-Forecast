@@ -1,0 +1,57 @@
+name: Train models
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # daily, 01:30 in Karachi
+  workflow_dispatch: # also used by the Drift Agent
+    inputs:
+      reason:
+        description: Why this run was requested
+        type: string
+        default: manual
+      backfill_days:
+        description: Back-fill this many days first (0 = skip). Use 730 on the first run.
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      STORE_BACKEND: hopsworks
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_HOST: ${{ vars.HOPSWORKS_HOST }}
+      OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+      # Passed through the environment so a reason string is never run as shell code.
+      TRAIN_REASON: ${{ inputs.reason || 'scheduled' }}
+      BACKFILL: ${{ inputs.backfill_days || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check required secrets
+        run: |
+          if [ -z "$HOPSWORKS_API_KEY" ]; then
+            echo "::error::Add the HOPSWORKS_API_KEY repository secret."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Back-fill history
+        if: env.BACKFILL != '0'
+        run: python -m weathercast backfill --days "$BACKFILL"
+      - name: Train, compare and register
+        run: python -m weathercast train --reason "$TRAIN_REASON"
