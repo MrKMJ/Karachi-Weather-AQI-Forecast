@@ -1,0 +1,9 @@
+# Dashboard only: no scikit-learn or PyTorch needed (Streamlit Community Cloud).
+streamlit>=1.50
+plotly>=6.0
+numpy>=1.26.3,<2.4
+pandas>=2.2,<2.4
+pyarrow>=17,<26
+requests>=2.31
+python-dotenv>=1.0
+hopsworks[python]>=5.0,<6
