@@ -180,17 +180,20 @@ def matured_forecast_check(store: Store) -> list[str]:
     if ledger.empty:
         return ["No forecasts have been issued yet."]
     observed = observed_values(Context(store=store, run_id="evaluation", llm=None).raw())
-    rows = ledger[ledger["metric"].isin(observed.columns)].copy()
+    # Several runs forecast the same hour; score each hour once, by its first forecast (the same
+    # rule the Drift Agent uses), so that n counts distinct hours and not repeated forecasts.
+    rows = (ledger[ledger["metric"].isin(observed.columns)].sort_values("event_time")
+            .drop_duplicates(["metric", "target_time"]).copy())
     rows["actual"] = [observed[m].get(t, np.nan) for m, t in zip(rows["metric"], rows["target_time"])]
     rows = rows.dropna(subset=["actual"])
     if rows.empty:
         return ["No live forecast has reached its target hour yet."]
     rows["error"] = rows["forecast"] - rows["actual"]
     rows["naive_error"] = rows["naive"] - rows["actual"]
-    lines = [f"{len(rows)} forecast values have been observed since going live "
+    lines = [f"{len(rows)} forecast values (one per metric and hour) have been observed since going live "
              f"({rows['run_id'].nunique()} runs, horizons {int(rows['horizon'].min())} to "
              f"{int(rows['horizon'].max())} h).", "",
-             "| metric | n | RMSE | naive RMSE |", "|---|---|---|---|"]
+             "| metric | hours scored | RMSE | naive RMSE |", "|---|---|---|---|"]
     for metric, group in rows.groupby("metric"):
         lines.append(f"| {metric} | {len(group)} | {np.sqrt((group['error'] ** 2).mean()):.3f} | "
                      f"{np.sqrt((group['naive_error'] ** 2).mean()):.3f} |")
