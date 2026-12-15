@@ -1,9 +1,10 @@
 # Project report: 24-hour weather and air-quality forecasting for Karachi
 
-Sections 2 to 6 (data, features, models, explainability) report the local training run of
-27 November 2026, which used the **Open-Meteo source only**. The deployed models were retrained
-on 15 December 2026 on Hopsworks, so their scores differ slightly from the tables in section 5.
-Section 7 (agents) uses the deployed system: Hopsworks, Groq, GitHub Actions and the public
+Sections 2 to 4 (data, imputation, features, EDA) describe the local back-fill of
+27 November 2026, which used the **Open-Meteo source only**. Sections 5 and 6 (models,
+explainability) report the training run on Hopsworks of 15 December 2026, whose figures were read
+back from the `training_runs` and `explanations` feature groups by the *Training report*
+workflow. Section 7 (agents) uses the deployed system: Hopsworks, Groq, GitHub Actions and the public
 dashboard, as of **15 December 2026**. Section 8 lists what is still unverified.
 
 ## 1. System overview
@@ -81,68 +82,93 @@ For AQI, temperature, humidity, UV and wind, Ridge, Random Forest and LSTM learn
 from the current value. Rain probability is a 0/1 target whose prediction is clipped to [0, 1]
 (its RMSE² is the Brier score). Wind direction is derived from forecast u and v components.
 
-**Split.** Training: 16,004 rows, 28 Nov 2024 to 25 Sep 2026. Validation: the following 1,440
-labelled hours (60 days), after a 24-hour gap. Champions are not refitted on validation data.
+**Split.** Training: 15,993 hourly rows from the two-year Hopsworks back-fill, ending 24 hours
+before the validation window. Validation: 1,440 labelled hours (60 days), 15 Oct 2026 09:00 to
+14 Dec 2026 08:00 UTC. Champions are not refitted on validation data. This was the first run
+(version v1), so every champion was chosen without an incumbent to beat. Figures come from the
+`training_runs` feature group.
 
 ### 5.1 Validation RMSE (bold = champion)
 
 | Metric | Naive | SARIMAX | Ridge | Random Forest | LSTM | Champion vs naive |
 |---|---|---|---|---|---|---|
-| AQI | 15.264 | 15.118 | **11.929** | 13.404 | 13.905 | 21.9% lower |
-| Temperature (°C) | 1.129 | 1.196 | **1.065** | 1.071 | 1.071 | 5.6% lower |
-| Precipitation (mm) | 0.060 | 0.043 | 0.046 | 0.044 | **0.042** | 29.2% lower |
-| Rain probability | 0.149 | 0.113 | 0.108 | 0.112 | **0.108** | 27.6% lower |
-| Humidity (%) | 14.423 | 16.058 | **12.915** | 13.252 | 13.798 | 10.5% lower |
-| UV index | 0.303 | 0.372 | 0.311 | **0.295** | 0.301 | 2.7% lower |
-| Wind speed (m/s) | 0.841 | 0.780 | **0.727** | 0.736 | 0.772 | 13.6% lower |
-| Wind u (m/s) | 1.188 | 1.135 | **1.014** | 1.076 | 1.132 | 14.6% lower |
-| Wind v (m/s) | 0.941 | 0.935 | **0.783** | 0.815 | 0.857 | 16.8% lower |
+| AQI | 20.234 | 20.377 | **14.081** | 15.797 | 15.781 | 30.4% lower |
+| Temperature (°C) | 1.314 | 1.413 | **1.278** | 1.282 | 1.286 | 2.7% lower |
+| Precipitation (mm) | 0.059 | 0.043 | 0.048 | 0.043 | **0.042** | 29.0% lower |
+| Rain probability | 0.139 | 0.109 | **0.105** | 0.106 | 0.105 | 24.8% lower |
+| Humidity (%) | 16.345 | 19.332 | **14.651** | 15.781 | 14.758 | 10.4% lower |
+| UV index | 0.182 | 0.272 | 0.211 | **0.166** | 0.187 | 8.7% lower |
+| Wind speed (m/s) | 0.844 | **0.710** | 0.740 | 0.725 | 0.769 | 15.9% lower |
+| Wind u (m/s) | 1.351 | 1.307 | 1.247 | 1.230 | **1.209** | 10.5% lower |
+| Wind v (m/s) | 0.970 | 0.953 | **0.830** | 0.840 | 0.886 | 14.4% lower |
+
+For rain probability, Ridge and the LSTM are level to three decimals; the champion is whichever
+had the lower unrounded RMSE (Ridge).
 
 ### 5.2 Champion MAE and R², with the baseline
 
-| Metric | Champion MAE | Naive MAE | Champion R² | Naive R² |
-|---|---|---|---|---|
-| AQI | 8.850 | 11.700 | 0.582 | 0.316 |
-| Temperature | 0.815 | 0.848 | 0.915 | 0.905 |
-| Precipitation | 0.008 | 0.005 | 0.010 | -0.976 |
-| Rain probability | 0.030 | 0.022 | 0.057 | -0.800 |
-| Humidity | 10.110 | 10.076 | 0.689 | 0.613 |
-| UV index | 0.094 | 0.095 | 0.982 | 0.981 |
-| Wind speed | 0.547 | 0.633 | 0.399 | 0.195 |
-| Wind u | 0.765 | 0.895 | 0.593 | 0.442 |
-| Wind v | 0.604 | 0.717 | 0.719 | 0.593 |
+| Metric | Champion | Champion MAE | Naive MAE | Champion R² | Naive R² |
+|---|---|---|---|---|---|
+| AQI | Ridge | 10.045 | 14.735 | 0.559 | 0.090 |
+| Temperature | Ridge | 0.999 | 1.017 | 0.911 | 0.906 |
+| Precipitation | LSTM | 0.008 | 0.004 | 0.007 | -0.967 |
+| Rain probability | Ridge | 0.021 | 0.019 | 0.059 | -0.667 |
+| Humidity | Ridge | 11.773 | 11.526 | 0.620 | 0.527 |
+| UV index | Random Forest | 0.065 | 0.069 | 0.993 | 0.991 |
+| Wind speed | SARIMAX | 0.549 | 0.633 | 0.167 | -0.177 |
+| Wind u | LSTM | 0.925 | 1.001 | 0.443 | 0.304 |
+| Wind v | Ridge | 0.637 | 0.729 | 0.618 | 0.479 |
 
-Wind direction mean circular error (wind ≥ 1 m/s): Ridge 22.8°, Random Forest 23.7°, LSTM 24.5°,
-naive 25.8°, SARIMAX 28.6°. Scores for every model and run are in the `training_runs` feature
-group and on the dashboard.
+Wind direction mean circular error (wind ≥ 1 m/s): LSTM 31.1°, Random Forest 31.7°, Ridge 32.1°,
+naive 33.0°, SARIMAX 36.3°. The deployed direction forecast is built from the champion u and v
+components, and its 30.2° error in the agent back-test (7.1) is consistent with this.
 
 ### 5.3 How to read these results
 
-- Every champion beats the baseline on RMSE, the selection criterion.
-- **Precipitation and rain have almost no demonstrated skill.** The validation window holds only
-  18 rainy hours (3.7 mm in total), R² is near zero, and the baseline has lower MAE because
-  predicting exactly zero is usually right.
-- Gains for temperature and UV are small, and humidity MAE is no better than naive.
-- SARIMAX is the weakest family: it loses to the baseline on temperature, humidity and UV.
+- Every champion beats the baseline on RMSE, the selection criterion. The champions are spread
+  over four families (Ridge for five targets, LSTM for two, Random Forest and SARIMAX for one
+  each), and the margins between the best two families are often small, so the choice for a
+  given target is not firmly established.
+- **AQI is the clearest gain**: RMSE is 30% below the baseline and R² is 0.56 against 0.09. The
+  baseline is weaker here than in the earlier local run (RMSE 20.2 against 15.3), which suggests
+  this window was harder for a "same as yesterday" rule.
+- **Precipitation and rain have almost no demonstrated skill.** R² is near zero, and the
+  baseline has the lower MAE for both because predicting exactly zero is usually right. The
+  RMSE gain over the baseline is real but probably comes from hedging with small values rather
+  than from locating rain. The number of rainy hours in this validation window was not read back from the store.
+- Gains for temperature (2.7%) are small, and humidity MAE (11.77) is again no better than naive
+  (11.53), although its RMSE and R² are.
+- UV is nearly solved by the baseline (R² 0.991); Random Forest adds a small 8.7% RMSE gain.
+- Wind speed is the weakest of the continuous targets (R² 0.17 for the champion), and SARIMAX is
+  the champion for it. SARIMAX is otherwise the weakest family: it loses to the baseline on
+  temperature, humidity and UV.
 - Because the champion is chosen on the validation window, these scores are optimistic. There is
   no separate untouched test period.
 
 ## 6. Explainability
 
 SHAP is computed in every training run: TreeSHAP for Random Forest, LinearSHAP for Ridge and the
-additive SARIMAX terms, GradientSHAP for the LSTM. Top features of the champions:
+additive SARIMAX terms, GradientSHAP for the LSTM. Top features of the champions in the
+15 December run (mean absolute SHAP):
 
 | Metric | Champion | Strongest features |
 |---|---|---|
-| AQI | Ridge | ozone, 24-h change in AQI, season, 24-h change in PM2.5 |
-| Temperature | Ridge | season, hour of day, 24-h temperature variability |
-| Humidity | Ridge | month, ozone, season, current humidity |
-| UV index | Random Forest | 24-h change in UV, current UV, UV 48 h earlier |
-| Wind speed | Ridge | pressure 48 h earlier, season, current wind speed |
-| Rain probability | LSTM | wind speed, season, current rain |
+| AQI | Ridge | 24-h change in PM2.5, season (`doy_cos`), 24-h change in AQI, ozone |
+| Temperature | Ridge | season, temperature 48 h earlier, 24-h change in temperature, hour of day |
+| Humidity | Ridge | ozone, season, current humidity, humidity 1 h earlier |
+| UV index | Random Forest | 24-h change in UV, UV 48 h earlier, current UV, 3-h change in UV |
+| Wind speed | SARIMAX | its error-memory term, then hour-versus-week and day-versus-week terms |
+| Wind u | LSTM | season, current wind u, wind speed, pressure |
+| Wind v | Ridge | season, current wind v, hour of day, wind v 1 h earlier |
+| Precipitation | LSTM | wind speed, dew point, AQI, current rain |
+| Rain probability | Ridge | 24-h mean pressure, pressure 6 h earlier, 24-h and 3-h mean UV |
 
 These describe what moves the model's output, not physical causes. Ridge features are strongly
-correlated, so credit is shared between related lags somewhat arbitrarily.
+correlated, so credit is shared between related lags somewhat arbitrarily. Season and ozone
+standing out for AQI, humidity and wind probably reflect the monsoon-to-winter cycle in a record
+that covers only two seasons of each kind, rather than anything the model could use in a
+different year. The precipitation rows (dew point, AQI) are the most likely to be noise, in line
+with that target's lack of skill.
 
 ## 7. Agentic layer and its performance
 
