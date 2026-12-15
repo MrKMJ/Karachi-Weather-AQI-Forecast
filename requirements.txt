@@ -16,5 +16,5 @@ joblib>=1.4
 matplotlib>=3.8
 streamlit>=1.50
 plotly>=6.0
-hopsworks[python]>=5.0,<6
+hopsworks[python]>=5.2,<5.3  # match the Hopsworks backend (5.2.x)
 pytest>=8
