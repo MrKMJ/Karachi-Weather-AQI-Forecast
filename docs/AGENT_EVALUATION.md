@@ -1,6 +1,6 @@
 # Agent evaluation (back-test)
 
-Model version v1; forecasts regenerated for 28 Sep 2026 to 27 Nov 2026. Generated 27 Nov 2026 04:54 UTC by `python -m weathercast evaluate-agents`.
+Model version v1; forecasts regenerated for 16 Oct 2026 to 15 Dec 2026. Generated 15 Dec 2026 10:26 UTC by `python -m weathercast evaluate-agents`.
 
 > The champions were *selected* on this same window, so accuracy figures are somewhat optimistic compared with live operation.
 
@@ -10,12 +10,12 @@ Model version v1; forecasts regenerated for 28 Sep 2026 to 27 Nov 2026. Generate
 
 | hazard | observed days | model precision | model recall | exact severity | naive precision | naive recall |
 |---|---|---|---|---|---|---|
-| air_pollution | 35 | 83% | 86% | 93% | 85% | 83% |
-| dry_air | 6 | 100% | 17% | 100% | 17% | 17% |
-| heat | 3 | n/a | 0% | n/a | 33% | 33% |
-| rain_likely | 5 | 100% | 20% | 100% | 60% | 60% |
-| uv | 44 | 93% | 95% | 93% | 93% | 95% |
-| **all** | 93 | 89% | 80% | | 82% | 82% |
+| air_pollution | 39 | 79% | 87% | 88% | 85% | 85% |
+| dry_air | 6 | n/a | 0% | n/a | 17% | 17% |
+| heat | 0 | n/a | n/a | n/a | 0% | n/a |
+| rain_likely | 6 | 100% | 33% | 100% | 50% | 50% |
+| uv | 28 | 93% | 96% | 100% | 93% | 96% |
+| **all** | 79 | 85% | 80% | | 79% | 81% |
 
 Hazards neither forecast nor observed in this window (quality unmeasured): cold, daily_rain, heavy_rain, humid_heat, wind.
 
@@ -26,21 +26,21 @@ One check per day for 58 days (the live agent checks hourly but logs a persistin
 | type | metric | days flagged | days checked |
 |---|---|---|---|
 | data | aqi | 5 | 58 |
-| data | humidity | 5 | 58 |
-| data | pm2_5 | 5 | 58 |
+| data | humidity | 9 | 58 |
+| data | pm2_5 | 4 | 58 |
 | data | precipitation | 0 | 58 |
-| data | pressure | 12 | 58 |
-| data | temperature | 0 | 58 |
+| data | pressure | 0 | 58 |
+| data | temperature | 5 | 58 |
 | data | uv_index | 0 | 58 |
 | data | wind_speed | 0 | 58 |
-| model | aqi | 2 | 58 |
-| model | humidity | 4 | 58 |
+| model | aqi | 4 | 58 |
+| model | humidity | 2 | 58 |
 | model | precipitation | 0 | 58 |
-| model | rain | 4 | 58 |
-| model | temperature | 1 | 58 |
-| model | uv_index | 4 | 58 |
-| model | wind_speed | 3 | 58 |
-| model | wind_u | 4 | 58 |
+| model | rain | 3 | 58 |
+| model | temperature | 5 | 58 |
+| model | uv_index | 0 | 58 |
+| model | wind_speed | 0 | 58 |
+| model | wind_u | 3 | 58 |
 | model | wind_v | 2 | 58 |
 
 ## Drift detection on injected shifts
@@ -49,19 +49,48 @@ A constant offset (in training standard deviations) added to the last 7 days of 
 
 | variable | +0.5 std | +1.0 std | +2.0 std | threshold |
 |---|---|---|---|---|
-| aqi | 11% | 33% | 89% | 1.07 |
-| pm2_5 | 11% | 44% | 100% | 0.88 |
-| temperature | 89% | 100% | 100% | 0.52 |
-| humidity | 44% | 78% | 100% | 0.89 |
+| aqi | 11% | 44% | 78% | 1.08 |
+| pm2_5 | 22% | 56% | 100% | 0.92 |
+| temperature | 100% | 100% | 100% | 0.51 |
+| humidity | 22% | 78% | 100% | 0.92 |
 | precipitation | 67% | 100% | 100% | 0.50 |
-| uv_index | 56% | 100% | 100% | 0.50 |
-| wind_speed | 22% | 89% | 100% | 0.80 |
-| pressure | 89% | 100% | 100% | 0.57 |
+| uv_index | 0% | 100% | 100% | 0.50 |
+| wind_speed | 0% | 67% | 100% | 0.79 |
+| pressure | 78% | 100% | 100% | 0.62 |
 
 ## Wind direction
 
-Mean circular error of the champion forecast for hours with wind ≥ 1 m/s: 22.8°.
+Mean circular error of the champion forecast for hours with wind ≥ 1 m/s: 30.2°.
 
 ## LLM calls
 
-All 3 logged entries are `skipped_no_key`: no `GROQ_API_KEY` was configured, so **no LLM request has been made** and every alert and report used the deterministic template.
+2 requests, 100.0% successful.
+
+| agent | model | status | calls | median latency (ms) |
+|---|---|---|---|---|
+| alert | openai/gpt-oss-120b | ok | 1 | 819 |
+| report | openai/gpt-oss-120b | ok | 1 | 975 |
+
+## Live operation
+
+Graph runs: **3**, from 15 Dec 14:10 to 15 Dec 14:55 (Asia/Karachi). Forecast ledger: 720 rows from 3 runs.
+
+| agent | decisions | most common decision |
+|---|---|---|
+| alert | 5 | used LLM messages (2) |
+| drift | 3 | no drift (3) |
+| forecast | 3 | issued 24-hour forecast (3) |
+| report | 3 | published weather report (2) |
+
+**Alerts issued:** 2.
+- air_pollution: Air unhealthy for sensitive groups (new) x 2
+
+**Weather reports published:** 2 (openai/gpt-oss-120b x 2).
+**Drift events logged:** 0.
+
+**Failures logged:** 3.
+- aqicn.feed x 3: AQICN reading is stale (observed 2026-12-15 03:30 UTC)
+
+## Live forecasts checked against what happened
+
+No live forecast has reached its target hour yet.

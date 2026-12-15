@@ -1,8 +1,10 @@
 # Project report: 24-hour weather and air-quality forecasting for Karachi
 
-Results in this report come from local runs on 27 November 2026 using the **Open-Meteo source
-only**, the local storage backend and no LLM key. Section 8 lists what has not yet been run
-against live services.
+Sections 2 to 6 (data, features, models, explainability) report the local training run of
+27 November 2026, which used the **Open-Meteo source only**. The deployed models were retrained
+on 15 December 2026 on Hopsworks, so their scores differ slightly from the tables in section 5.
+Section 7 (agents) uses the deployed system: Hopsworks, Groq, GitHub Actions and the public
+dashboard, as of **15 December 2026**. Section 8 lists what is still unverified.
 
 ## 1. System overview
 
@@ -148,25 +150,30 @@ Design: Forecast → Alert → Drift → Report (conditional) as nodes of one La
 state is saved to the Forecast Ledger (`ledger_state`) between runs. A failing agent is logged and
 the others still run. All forecasts, decisions, LLM calls, failures and drift events are stored.
 
-The figures below are a **back-test** over 59 days, not live operation
+The alert and drift figures in 7.1 and 7.2 are a **back-test** of the deployed model (v1, trained
+on 15 December from the Hopsworks data) over the last 59 days, produced by the *Evaluate agents*
+workflow. Live operation (7.3 and 7.4) covers only the first hours after deployment
 ([full tables](AGENT_EVALUATION.md)).
 
 ### 7.1 Alert quality
 
 | Hazard | Observed days | Precision | Recall | Naive precision / recall |
 |---|---|---|---|---|
-| Air pollution | 35 | 83% | 86% | 85% / 83% |
-| UV | 44 | 93% | 95% | 93% / 95% |
-| Dry air | 6 | 100% | 17% | 17% / 17% |
-| Heat | 3 | none raised | 0% | 33% / 33% |
-| Rain possible | 5 | 100% | 20% | 60% / 60% |
-| **All** | 93 | **89%** | **80%** | 82% / 82% |
+| Air pollution | 39 | 79% | 87% | 85% / 85% |
+| UV | 28 | 93% | 96% | 93% / 96% |
+| Dry air | 6 | none raised | 0% | 17% / 17% |
+| Heat | 0 | none raised | n/a | 0% / n/a |
+| Rain possible | 6 | 100% | 33% | 50% / 50% |
+| **All** | 79 | **85%** | **80%** | 79% / 81% |
 
-The model-based alerts are more precise than alerts built from yesterday's values, but slightly
-less complete. They are good for frequent hazards and poor for **extremes**: regression models
-trained on squared error smooth peaks, so rare heat, dry-air and rain days are missed. Quantile
-forecasts for the alert thresholds are the natural next step. Cold, heavy rain, daily rainfall,
-humid heat and strong wind did not occur, so their quality is unmeasured.
+The model-based alerts are more precise overall than alerts built from yesterday's values (85%
+against 79%) and about as complete (80% against 81%). The overall figure hides a split: for the
+two frequent hazards, air pollution and UV, the model is no better than the naive rule. Its edge
+comes from rain, where it is right whenever it speaks but misses two days in three. Both are poor
+for **extremes**: regression models trained on squared error smooth peaks, so dry-air and rain
+days are missed, and no dry-air alert was raised in 59 days. Quantile forecasts for the alert
+thresholds are the natural next step. Cold, heavy rain, daily rainfall, humid heat and strong wind
+did not occur, and heat did not occur in this window, so their quality is unmeasured.
 
 Duplicate suppression: a hazard is announced when new or more severe; an episode ends after 6
 hours of absence.
@@ -182,31 +189,56 @@ forecasts divided by validation RMSE (with a per-metric floor), threshold 1.5.
 
 | Variable | +0.5 std | +1 std | +2 std |
 |---|---|---|---|
-| Temperature | 89% | 100% | 100% |
-| Pressure | 89% | 100% | 100% |
+| Temperature | 100% | 100% | 100% |
+| Pressure | 78% | 100% | 100% |
 | Precipitation | 67% | 100% | 100% |
-| UV index | 56% | 100% | 100% |
-| Wind speed | 22% | 89% | 100% |
-| Humidity | 44% | 78% | 100% |
-| PM2.5 | 11% | 44% | 100% |
-| AQI | 11% | 33% | 89% |
+| UV index | 0% | 100% | 100% |
+| Wind speed | 0% | 67% | 100% |
+| Humidity | 22% | 78% | 100% |
+| PM2.5 | 22% | 56% | 100% |
+| AQI | 11% | 44% | 78% |
 
-*Behaviour on real data* (58 daily checks): at least one data-drift flag on 20 days, at least one
-model-drift flag on 20 days, either on 32 days. Pressure was flagged most (12 days), during the
-monsoon-to-winter transition. **This is too sensitive to be a useful retraining trigger**: with
-the 24-hour cool-down it would request an extra run on more than half of the days. Reasonable
-changes are to require a flag to persist for 24 to 48 hours, exclude pressure from triggering, or
-raise the model-drift ratio; these should be tuned on a period other than this one.
+Air-quality shifts are the hardest to see: a one-standard-deviation rise in AQI is caught in fewer
+than half of the weekly windows, and even two standard deviations are missed in about one window
+in five.
+
+*Behaviour on real data* (58 daily checks, number of days each variable was flagged). Data drift:
+humidity 9, temperature 5, AQI 5, PM2.5 4, and none for precipitation, pressure, UV index or wind
+speed. Model drift: temperature 5, AQI 4, rain 3, wind u 3, humidity 2, wind v 2, and none for
+precipitation, UV index or wind speed. No single variable was flagged on more than 9 of the 58
+days (16%). The earlier local back-test, over a different 59-day window ending on 27 November,
+flagged something on 32 of 58 days and was judged too sensitive. This window is noticeably
+quieter, and pressure, which used to be flagged most, does not fire at all; part of the
+difference may simply be the weather in the two windows, so the two runs should not be read as a
+tuning result. The output lists flags per variable, so the number of days on which *any*
+variable fired is not available; it lies between 9 and 42. If the real figure is near the top, the 24-hour cool-down
+would still request an extra training run on many days, and requiring a flag to persist for 24 to
+48 hours would be the first change to try, tuned on a period other than this one.
 
 The trigger path (event logged, team alerted, one training request per cool-down) is covered by
-an automated test with an injected +15 °C shift. The first live checks found no drift. Live model
-drift needs 24 matured forecasts, so it had not yet been evaluated at the time of writing.
+an automated test with an injected +15 °C shift. **Live, the Drift Agent has run 3 times and
+logged no drift events.** Live model drift needs 24 matured forecasts, so it has not yet been
+evaluated.
 
 ### 7.3 LLM calls and failures
 
-**No LLM request has been made yet** (no `GROQ_API_KEY`). The live runs logged each skipped call
-as `skipped_no_key` and published template text, so there are no live success rates, latencies or
-failure counts to report.
+Groq has been live since the first deployed run (default model `openai/gpt-oss-120b`).
+
+| Agent | Model | Calls logged | Succeeded | Median latency |
+|---|---|---|---|---|
+| Alert | openai/gpt-oss-120b | 1 | 1 | 819 ms |
+| Report | openai/gpt-oss-120b | 1 | 1 | 975 ms |
+
+Both logged requests succeeded; no rate limit, timeout, authentication error or rejected
+(`invalid_output`) reply has occurred, and the fallback model and the templates have not yet been
+needed in live operation. Three runs is far too few to estimate a failure rate.
+
+**The log is incomplete.** The decisions log shows the Alert Agent using LLM text twice and two
+reports published by the model, i.e. about four requests, but only two are in `llm_calls`. The
+Hopsworks job that stores that table failed for the second run, so its two entries were not
+saved (section 9). The calls themselves worked; the record of them did not. The write path now
+waits for each storage job, which should prevent a repeat, but the missing entries are not
+recoverable from the data store.
 
 What automated tests with a simulated server verify: rate limits and timeouts are retried and then
 moved to a second model; authentication errors are not retried; empty, malformed or ungrounded
@@ -215,17 +247,48 @@ response, latency and status; failures also go to the failure log; and when ever
 the template is used. The grounding check rejects any number that is not in the fact sheet. It
 does not catch a correct number attached to the wrong quantity, or wrong wording without numbers.
 
-After adding the key, run the pipeline for a few days, then
-`python -m weathercast evaluate-agents` to regenerate this section's figures.
+### 7.4 Live operation so far
+
+Three graph runs, 14:10 to 14:55 Asia/Karachi on 15 December 2026 (all started by hand); 720
+ledger rows; 14 decisions logged.
+
+| Agent | Decisions | What it did |
+|---|---|---|
+| Forecast | 3 | issued a 24-hour forecast each time |
+| Alert | 5 | found one hazard in every run and used LLM-written messages twice |
+| Drift | 3 | "no drift" each time |
+| Report | 3 | published two weather reports, both written by the model; one run needed none |
+
+- **Alerts:** two records, both *air unhealthy for sensitive groups* (AQI peak 119 US AQI) and
+  both marked new (14:10 and 14:28). In the third run the same hazard was still active and no new
+  alert was issued; the dashboard shows it as one continuing advisory. No later observation was
+  available yet to judge whether it was right.
+- **Failures logged:** 3, all the same: *AQICN reading is stale (observed 03:30 UTC)*. The nearest
+  station had not reported for about 5.5 hours, so the reading was discarded by the 3-hour rule
+  and the AQI came from Open-Meteo. **AQICN has therefore not contributed a live value yet.** No
+  OpenWeather failure was logged.
+- **Forecast accuracy in live operation:** not yet measurable. At the time of the evaluation no
+  forecast target hour had been observed, so the live check printed nothing. This section should
+  be regenerated after a few days.
+- **Scheduler:** the hourly and training schedules had not yet fired after the keys were added
+  (the last scheduled run was before that), so every live run so far was started manually. GitHub
+  may delay scheduled runs; it should be checked over the next day.
 
 ## 8. Not yet verified
 
-- **Hopsworks:** the backend is checked against the installed client's method signatures, but has
-  not run against a live project. Expect to verify insert jobs, read-back and the registry.
-- **OpenWeather, AQICN and Groq:** parsers and error handling are tested with sample payloads
-  only.
-- **GitHub Actions** workflows and the **public dashboard** have not been deployed.
-- The default Groq model IDs come from Groq's documentation as read on 27 November 2026.
+- **Forecast accuracy and model drift in live operation:** no matured forecasts yet (see 7.4).
+- **Failure handling in live operation:** no LLM call has failed, so retries and the second-model
+  fallback have only been exercised by tests. The template fallback has been used live only
+  before the key was added.
+- **AQICN:** the integration ran but was rejected as stale every time, so a *used* AQICN reading
+  has never been seen. **OpenWeather:** ran without a logged failure; its contribution to the
+  fused values has not been checked.
+- **Scheduled runs** of the hourly and training workflows (section 7.4).
+- Verified live on 15 December 2026: Hopsworks (feature groups, 730-day back-fill, registry,
+  reads from the dashboard), Groq, the GitHub Actions workflows run by hand, and the public
+  dashboard at https://karachi-weather-aqi.streamlit.app.
+- The default Groq model IDs come from Groq's documentation as read on 27 November 2026; they
+  worked on 15 December.
 
 ## 9. Issues met and how they were fixed
 
@@ -238,6 +301,11 @@ After adding the key, run the pipeline for a few days, then
 | "Rain likely" at 60% could never fire: the model never exceeded 40% on its training year | Threshold set to 20%, chosen on the training year (precision 0.88, recall 0.41 there) |
 | The Hopsworks client needs pandas < 2.4, and its default Delta format needs a library not published for Windows | Pin versions; create Hudi feature groups |
 | Older Llama models were listed as withdrawn from Groq's free tier | Default to `openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b` |
+| The first GitHub Actions runs failed at the Hopsworks login: an unset repository variable reaches the job as an empty `HOPSWORKS_HOST`, which the client treats as a real host | Remove an empty `HOPSWORKS_HOST` before logging in; regression test added |
+| The keys had been saved as secrets of a GitHub *environment* (`.env`), so jobs that did not name it saw them empty | The workflows now declare `environment: ".env"` |
+| After deployment the dashboard showed no agent decisions or agent state although the runs succeeded. The Hopsworks jobs that move new rows into the offline store failed for `agent_decisions`, `ledger_state` and (once) `llm_calls` when several were started at the same moment | Every write now waits for its job, so they run one after another; the hourly job takes a few minutes longer. A *Store status* workflow reports each table's rows and last job state. The two `llm_calls` rows from the second run were lost |
+| The Hopsworks client installed in CI (5.3.0) was newer than the backend (5.2.5) | Pin the client to 5.2.x |
+| Streamlit Community Cloud defaults to Python 3.14, which the pinned packages do not support | Choose Python 3.11 in the app settings |
 
 ## 10. Limitations and next steps
 
