@@ -91,7 +91,11 @@ written against client 5.2). If the login fails with a version error, pin
 3. **First run:** *Actions → Train models → Run workflow* with `backfill_days = 730`.
 4. **Check:** run *Hourly feature pipeline and agents* once by hand; both schedules then run on
    their own. GitHub may delay scheduled runs, and each run re-reads the last 72 hours so gaps
-   heal. Scheduled workflows are disabled after 60 days without repository activity.
+   heal. Scheduled workflows are disabled after 60 days without repository activity. As a
+   fallback, each hourly run waits until seven minutes past the next hour and starts the next
+   run itself (and starts training if none ran in 25 hours), so the pipeline keeps going even if
+   GitHub skips its cron. This uses roughly one runner continuously, which is free on a public
+   repository. Set the repository variable `HOURLY_CHAIN` to `off` to stop the chain.
 5. **Dashboard:** on [share.streamlit.io](https://share.streamlit.io) create an app from this
    repository with entry point `dashboard/app.py`, Python 3.11, and the secrets from
    `.streamlit/secrets.toml.example`. Put the app URL at the top of this file.

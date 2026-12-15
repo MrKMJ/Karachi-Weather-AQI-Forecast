@@ -53,3 +53,39 @@ jobs:
           pip install -r requirements.txt
       - name: Ingest and run the agents
         run: python -m weathercast hourly --mode "${{ inputs.mode || 'hourly' }}"
+
+  # Fallback scheduler. GitHub's cron is best effort and on a young repository it can skip many
+  # hours. Every run therefore starts the next one itself (a workflow_dispatch made with the
+  # job's own token is allowed to start a run). The concurrency group above keeps a single chain:
+  # if the cron fires as well, only the newest waiting run is kept. The cron stays as the way to
+  # restart the chain if it ever breaks. To stop the chain, set the repository variable
+  # HOURLY_CHAIN to "off" (or disable the workflow).
+  next:
+    needs: hourly
+    if: ${{ !cancelled() && vars.HOURLY_CHAIN != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Wait until seven minutes past the next hour
+        run: |
+          now=$(date +%s)
+          target=$(( (now / 3600) * 3600 + 7 * 60 ))
+          if [ "$target" -le "$((now + 60))" ]; then target=$((target + 3600)); fi
+          echo "Sleeping $((target - now)) s until $(date -u -d "@$target" '+%H:%M UTC')"
+          sleep "$((target - now))"
+      - name: Start the next hourly run
+        run: gh workflow run hourly.yml --ref "${{ github.ref_name }}"
+      - name: Start training if none ran in the last 25 hours
+        run: |
+          last=$(gh run list --workflow train.yml --limit 1 --json createdAt --jq '.[0].createdAt // empty')
+          if [ -n "$last" ] && [ "$(( $(date +%s) - $(date -d "$last" +%s) ))" -lt 90000 ]; then
+            echo "Last training run: $last. Nothing to do."
+          else
+            gh workflow run train.yml --ref "${{ github.ref_name }}" -f reason=scheduled-fallback
+          fi
