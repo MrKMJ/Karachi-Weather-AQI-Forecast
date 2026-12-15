@@ -17,7 +17,10 @@ log = logging.getLogger(__name__)
 FEATURE_GROUP_VERSION = 1
 PREFIX = "weathercast_"
 # A later step in the same workflow reads these back (back-fill -> train).
-WAIT_FOR = {"raw_observations", "hourly_features"}
+# The same applies to the agent tables: on the free Hopsworks tier, materialisation jobs
+# launched at the same time sometimes fail (seen for agent_decisions, ledger_state and
+# llm_calls), so every write waits for its job and the jobs run one after another.
+WAIT_FOR = set(TABLES)
 # Messages that mean "this feature group has no materialised data yet".
 EMPTY_MARKERS = ("no data", "hasn't been materialized", "has not been materialized",
                  "no hudi", "not a hudi table", "path does not exist", "no commits")
