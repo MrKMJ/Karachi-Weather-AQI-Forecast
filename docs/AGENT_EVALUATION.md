@@ -1,21 +1,21 @@
 # Agent evaluation (back-test)
 
-Model version v1; forecasts regenerated for 16 Oct 2026 to 15 Dec 2026. Generated 15 Dec 2026 10:26 UTC by `python -m weathercast evaluate-agents`.
+Model version v2; forecasts regenerated for 16 Oct 2026 to 16 Dec 2026. Generated 15 Dec 2026 19:28 UTC by `python -m weathercast evaluate-agents`.
 
 > The champions were *selected* on this same window, so accuracy figures are somewhat optimistic compared with live operation.
 
 ## Alert quality
 
-59 complete forecast days. A hazard counts once per day. "Observed" means the same fixed rules applied to what actually happened. Naive = alerts raised from the previous day's values.
+60 complete forecast days. A hazard counts once per day. "Observed" means the same fixed rules applied to what actually happened. Naive = alerts raised from the previous day's values.
 
 | hazard | observed days | model precision | model recall | exact severity | naive precision | naive recall |
 |---|---|---|---|---|---|---|
-| air_pollution | 39 | 79% | 87% | 88% | 85% | 85% |
+| air_pollution | 40 | 80% | 88% | 89% | 85% | 85% |
 | dry_air | 6 | n/a | 0% | n/a | 17% | 17% |
 | heat | 0 | n/a | n/a | n/a | 0% | n/a |
 | rain_likely | 6 | 100% | 33% | 100% | 50% | 50% |
 | uv | 28 | 93% | 96% | 100% | 93% | 96% |
-| **all** | 79 | 85% | 80% | | 79% | 81% |
+| **all** | 80 | 85% | 80% | | 79% | 81% |
 
 Hazards neither forecast nor observed in this window (quality unmeasured): cold, daily_rain, heavy_rain, humid_heat, wind.
 
@@ -40,7 +40,7 @@ One check per day for 58 days (the live agent checks hourly but logs a persistin
 | model | temperature | 5 | 58 |
 | model | uv_index | 0 | 58 |
 | model | wind_speed | 0 | 58 |
-| model | wind_u | 3 | 58 |
+| model | wind_u | 2 | 58 |
 | model | wind_v | 2 | 58 |
 
 ## Drift detection on injected shifts
@@ -60,37 +60,52 @@ A constant offset (in training standard deviations) added to the last 7 days of 
 
 ## Wind direction
 
-Mean circular error of the champion forecast for hours with wind ≥ 1 m/s: 30.2°.
+Mean circular error of the champion forecast for hours with wind ≥ 1 m/s: 30.5°.
 
 ## LLM calls
 
-2 requests, 100.0% successful.
+3 requests, 100.0% successful.
 
 | agent | model | status | calls | median latency (ms) |
 |---|---|---|---|---|
 | alert | openai/gpt-oss-120b | ok | 1 | 819 |
-| report | openai/gpt-oss-120b | ok | 1 | 975 |
+| report | openai/gpt-oss-120b | ok | 2 | 959 |
 
 ## Live operation
 
-Graph runs: **3**, from 15 Dec 14:10 to 15 Dec 14:55 (Asia/Karachi). Forecast ledger: 720 rows from 3 runs.
+Graph runs: **8**, from 15 Dec 14:10 to 16 Dec 00:13 (Asia/Karachi). Forecast ledger: 1920 rows from 8 runs.
 
 | agent | decisions | most common decision |
 |---|---|---|
-| alert | 5 | used LLM messages (2) |
-| drift | 3 | no drift (3) |
-| forecast | 3 | issued 24-hour forecast (3) |
-| report | 3 | published weather report (2) |
+| alert | 10 | 1 hazards in forecast, 0 new or escalated (6) |
+| drift | 8 | no drift (8) |
+| forecast | 8 | issued 24-hour forecast (8) |
+| report | 8 | no report needed: already published today and no new alert (5) |
 
 **Alerts issued:** 2.
 - air_pollution: Air unhealthy for sensitive groups (new) x 2
 
-**Weather reports published:** 2 (openai/gpt-oss-120b x 2).
+**Weather reports published:** 3 (openai/gpt-oss-120b x 3).
 **Drift events logged:** 0.
 
-**Failures logged:** 3.
+**Failures logged:** 8.
 - aqicn.feed x 3: AQICN reading is stale (observed 2026-12-15 03:30 UTC)
+- aqicn.feed x 3: AQICN reading is stale (observed 2026-12-15 09:30 UTC)
+- aqicn.feed x 1: AQICN reading is stale (observed 2026-12-15 10:30 UTC)
+- aqicn.feed x 1: AQICN reading is stale (observed 2026-12-15 12:30 UTC)
 
 ## Live forecasts checked against what happened
 
-No live forecast has reached its target hour yet.
+360 forecast values have been observed since going live (7 runs, horizons 24 to 24 h).
+
+| metric | n | RMSE | naive RMSE |
+|---|---|---|---|
+| aqi | 40 | 9.583 | 12.118 |
+| humidity | 40 | 24.984 | 30.689 |
+| precipitation | 40 | 0.001 | 0.000 |
+| rain | 40 | 0.000 | 0.000 |
+| temperature | 40 | 1.205 | 1.092 |
+| uv_index | 40 | 0.045 | 0.049 |
+| wind_speed | 40 | 0.470 | 0.715 |
+| wind_u | 40 | 1.707 | 1.901 |
+| wind_v | 40 | 1.885 | 1.651 |

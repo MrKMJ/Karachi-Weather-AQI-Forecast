@@ -13,6 +13,11 @@ def _fmt(value: float, digits: int = 3) -> str:
     return "n/a" if pd.isna(value) else f"{value:.{digits}f}"
 
 
+def _label(family: str) -> str:
+    """The incumbent model kept from an earlier run is stored as ``incumbent_<family>``."""
+    return f"{family[len('incumbent_'):]} (kept)" if family.startswith("incumbent_") else family
+
+
 def training_report(store: Store, top_features: int = 4) -> str:
     runs = store.read("training_runs", fresh=True)
     if runs.empty:
@@ -42,8 +47,8 @@ def training_report(store: Store, top_features: int = 4) -> str:
     metrics = list(dict.fromkeys(current["metric"]))
     champions = current[current["is_champion"] == 1].set_index("metric")
     lines += ["## Validation RMSE (bold = champion)", "",
-              "| Metric | " + " | ".join(families) + " | Champion | vs naive |",
-              "|---|" + "---|" * (len(families) + 2)]
+              "| Metric | " + " | ".join(families) + " | Champion | Champion RMSE | vs naive |",
+              "|---|" + "---|" * (len(families) + 3)]
     for metric in metrics:
         sub = current[current["metric"] == metric].set_index("family")
         champ = champions.loc[metric] if metric in champions.index else None
@@ -57,7 +62,9 @@ def training_report(store: Store, top_features: int = 4) -> str:
         naive = sub["rmse"].get("naive", float("nan"))
         gain = ("n/a" if champ is None or pd.isna(naive) or naive == 0
                 else f"{(1 - champ['rmse'] / naive) * 100:.1f}% lower")
-        lines.append(f"| {metric} | " + " | ".join(cells) + f" | {champ['family'] if champ is not None else 'n/a'} | {gain} |")
+        name = _label(champ["family"]) if champ is not None else "n/a"
+        value = _fmt(champ["rmse"]) if champ is not None else "n/a"
+        lines.append(f"| {metric} | " + " | ".join(cells) + f" | {name} | {value} | {gain} |")
 
     lines += ["", "## Champion MAE and R² with the baseline", "",
               "| Metric | Champion | Champion MAE | Naive MAE | Champion R² | Naive R² |",
@@ -67,13 +74,13 @@ def training_report(store: Store, top_features: int = 4) -> str:
         if metric not in champions.index or "naive" not in sub.index:
             continue
         c, n = champions.loc[metric], sub.loc["naive"]
-        lines.append(f"| {metric} | {c['family']} | {_fmt(c['mae'])} | {_fmt(n['mae'])} | "
+        lines.append(f"| {metric} | {_label(c['family'])} | {_fmt(c['mae'])} | {_fmt(n['mae'])} | "
                      f"{_fmt(c['r2'])} | {_fmt(n['r2'])} |")
 
     direction = current[current["metric"] == "wind_u"].set_index("family")["direction_mae"].dropna()
     if len(direction):
         lines += ["", "Wind direction mean circular error (degrees): "
-                  + ", ".join(f"{f} {v:.1f}" for f, v in direction.sort_values().items()) + "."]
+                  + ", ".join(f"{_label(f)} {v:.1f}" for f, v in direction.sort_values().items()) + "."]
 
     explanations = store.read("explanations", fresh=True)
     if not explanations.empty:
