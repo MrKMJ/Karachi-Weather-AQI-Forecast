@@ -23,8 +23,10 @@ jobs:
   hourly:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    environment: ".env" # the keys are stored as secrets of this GitHub environment
     env:
       STORE_BACKEND: hopsworks
+      LLM_MODELS: ${{ secrets.LLM_MODELS }}
       HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
       HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
       HOPSWORKS_HOST: ${{ vars.HOPSWORKS_HOST }}

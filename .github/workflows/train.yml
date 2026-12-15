@@ -25,6 +25,7 @@ jobs:
   train:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    environment: ".env" # the keys are stored as secrets of this GitHub environment
     env:
       STORE_BACKEND: hopsworks
       HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
