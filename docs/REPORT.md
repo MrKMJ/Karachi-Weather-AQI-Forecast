@@ -1,11 +1,11 @@
 # Project report: 24-hour weather and air-quality forecasting for Karachi
 
-Sections 2 to 4 (data, imputation, features, EDA) describe the local back-fill of
-27 November 2026, which used the **Open-Meteo source only**. Sections 5 and 6 (models,
-explainability) report the training run on Hopsworks of 15 December 2026, whose figures were read
-back from the `training_runs` and `explanations` feature groups by the *Training report*
-workflow. Section 7 (agents) uses the deployed system: Hopsworks, Groq, GitHub Actions and the public
-dashboard, as of **15 December 2026**. Section 8 lists what is still unverified.
+Sections 2 to 4 (data, imputation, features, EDA) describe the local back-fill of 27 November
+2026, which used the **Open-Meteo source only**. Sections 5 and 6 (models, explainability) report
+the latest training run on Hopsworks (model v2, 15 December 2026), read back from the
+`training_runs` and `explanations` feature groups by the *Training report* workflow. Section 7
+(agents) uses the deployed system (Hopsworks, Groq, GitHub Actions and the public dashboard) as of
+the evening of **15 December 2026**. Section 8 lists what is still unverified.
 
 ## 1. System overview
 
@@ -82,46 +82,61 @@ For AQI, temperature, humidity, UV and wind, Ridge, Random Forest and LSTM learn
 from the current value. Rain probability is a 0/1 target whose prediction is clipped to [0, 1]
 (its RMSE² is the Brier score). Wind direction is derived from forecast u and v components.
 
-**Split.** Training: 15,993 hourly rows from the two-year Hopsworks back-fill, ending 24 hours
-before the validation window. Validation: 1,440 labelled hours (60 days), 15 Oct 2026 09:00 to
-14 Dec 2026 08:00 UTC. Champions are not refitted on validation data. This was the first run
-(version v1), so every champion was chosen without an incumbent to beat. Figures come from the
+**Split and runs.** Two training runs are stored. Run 1 (model v1) was the first run after the
+two-year back-fill, started by hand. Run 2 (model v2, 15:05 UTC on 15 December) was the nightly
+schedule, which GitHub fired about 18 hours late. Both used about 16,000 hourly training rows
+(15,993 and 15,994) and a 60-day validation window (1,440 labelled hours) after a 24-hour gap;
+run 2's window starts one hour later (15 Oct 2026 10:00 to 14 Dec 2026 09:00 UTC). Champions are
+not refitted on validation data. A new model replaces the incumbent for a metric only when it has
+the lower validation RMSE. The figures below are run 2, the deployed v2, read from the
 `training_runs` feature group.
 
-### 5.1 Validation RMSE (bold = champion)
+**What v2 changed.** Almost nothing. Four champions were replaced (UV, wind v, AQI, rain
+probability) by a retrained model of the *same family*, and five were kept (temperature, humidity,
+wind speed, wind u, precipitation). Every champion family is the same as in v1, and every champion
+RMSE is within 0.005 of its v1 value, a difference that comes mostly from the validation window
+moving by one hour. The model that varies most between runs is the LSTM, which is retrained from a random start: its
+new fit is worse than before for wind u (1.289 against 1.208 for the kept model), so the old LSTM
+stayed. For humidity the new Ridge fit lost to the kept Ridge by 0.001. v2 is a refresh, not an
+improvement.
 
-| Metric | Naive | SARIMAX | Ridge | Random Forest | LSTM | Champion vs naive |
-|---|---|---|---|---|---|---|
-| AQI | 20.234 | 20.377 | **14.081** | 15.797 | 15.781 | 30.4% lower |
-| Temperature (°C) | 1.314 | 1.413 | **1.278** | 1.282 | 1.286 | 2.7% lower |
-| Precipitation (mm) | 0.059 | 0.043 | 0.048 | 0.043 | **0.042** | 29.0% lower |
-| Rain probability | 0.139 | 0.109 | **0.105** | 0.106 | 0.105 | 24.8% lower |
-| Humidity (%) | 16.345 | 19.332 | **14.651** | 15.781 | 14.758 | 10.4% lower |
-| UV index | 0.182 | 0.272 | 0.211 | **0.166** | 0.187 | 8.7% lower |
-| Wind speed (m/s) | 0.844 | **0.710** | 0.740 | 0.725 | 0.769 | 15.9% lower |
-| Wind u (m/s) | 1.351 | 1.307 | 1.247 | 1.230 | **1.209** | 10.5% lower |
-| Wind v (m/s) | 0.970 | 0.953 | **0.830** | 0.840 | 0.886 | 14.4% lower |
+### 5.1 Validation RMSE, run 2 (bold = best new model)
 
-For rain probability, Ridge and the LSTM are level to three decimals; the champion is whichever
-had the lower unrounded RMSE (Ridge).
+The model columns are the models fitted in run 2. The champion column is the model deployed for
+that metric, which for a "kept" metric is an older fit, so its RMSE can differ slightly from
+every model column.
+
+| Metric | Naive | SARIMAX | Ridge | Random Forest | LSTM | Champion | Champion RMSE | vs naive |
+|---|---|---|---|---|---|---|---|---|
+| AQI | 20.238 | 20.382 | **14.083** | 15.813 | 16.118 | Ridge | 14.083 | 30.4% lower |
+| Temperature (°C) | 1.314 | 1.415 | 1.279 | 1.285 | 1.280 | Ridge (kept) | 1.279 | 2.7% lower |
+| Precipitation (mm) | 0.059 | 0.043 | 0.048 | 0.043 | 0.042 | LSTM (kept) | 0.042 | 29.0% lower |
+| Rain probability | 0.139 | 0.109 | **0.105** | 0.106 | 0.106 | Ridge | 0.105 | 24.8% lower |
+| Humidity (%) | 16.348 | 19.303 | 14.656 | 15.794 | 15.283 | Ridge (kept) | 14.655 | 10.4% lower |
+| UV index | 0.181 | 0.269 | 0.210 | **0.165** | 0.186 | Random Forest | 0.165 | 9.1% lower |
+| Wind speed (m/s) | 0.844 | 0.710 | 0.740 | 0.726 | 0.795 | SARIMAX (kept) | 0.710 | 15.9% lower |
+| Wind u (m/s) | 1.351 | 1.307 | 1.247 | 1.232 | 1.289 | LSTM (kept) | 1.208 | 10.6% lower |
+| Wind v (m/s) | 0.969 | 0.952 | **0.830** | 0.840 | 0.905 | Ridge | 0.830 | 14.4% lower |
+
+For rain probability, Ridge, Random Forest and the LSTM are within 0.001 of each other.
 
 ### 5.2 Champion MAE and R², with the baseline
 
 | Metric | Champion | Champion MAE | Naive MAE | Champion R² | Naive R² |
 |---|---|---|---|---|---|
-| AQI | Ridge | 10.045 | 14.735 | 0.559 | 0.090 |
-| Temperature | Ridge | 0.999 | 1.017 | 0.911 | 0.906 |
-| Precipitation | LSTM | 0.008 | 0.004 | 0.007 | -0.967 |
+| AQI | Ridge | 10.050 | 14.744 | 0.559 | 0.090 |
+| Temperature | Ridge (kept) | 1.000 | 1.018 | 0.911 | 0.905 |
+| Precipitation | LSTM (kept) | 0.008 | 0.004 | 0.007 | -0.967 |
 | Rain probability | Ridge | 0.021 | 0.019 | 0.059 | -0.667 |
-| Humidity | Ridge | 11.773 | 11.526 | 0.620 | 0.527 |
+| Humidity | Ridge (kept) | 11.778 | 11.531 | 0.620 | 0.527 |
 | UV index | Random Forest | 0.065 | 0.069 | 0.993 | 0.991 |
-| Wind speed | SARIMAX | 0.549 | 0.633 | 0.167 | -0.177 |
-| Wind u | LSTM | 0.925 | 1.001 | 0.443 | 0.304 |
-| Wind v | Ridge | 0.637 | 0.729 | 0.618 | 0.479 |
+| Wind speed | SARIMAX (kept) | 0.549 | 0.633 | 0.167 | -0.178 |
+| Wind u | LSTM (kept) | 0.924 | 1.001 | 0.445 | 0.305 |
+| Wind v | Ridge | 0.637 | 0.728 | 0.618 | 0.478 |
 
-Wind direction mean circular error (wind ≥ 1 m/s): LSTM 31.1°, Random Forest 31.7°, Ridge 32.1°,
-naive 33.0°, SARIMAX 36.3°. The deployed direction forecast is built from the champion u and v
-components, and its 30.2° error in the agent back-test (7.1) is consistent with this.
+Wind direction mean circular error (wind ≥ 1 m/s): the deployed champions (LSTM u, Ridge v) 30.2°,
+Random Forest 31.7°, LSTM 31.7°, Ridge 32.1°, naive 33.0°, SARIMAX 36.3°. The agent back-test (7.1)
+measures 30.5° for the deployed direction forecast.
 
 ### 5.3 How to read these results
 
@@ -135,28 +150,30 @@ components, and its 30.2° error in the agent back-test (7.1) is consistent with
 - **Precipitation and rain have almost no demonstrated skill.** R² is near zero, and the
   baseline has the lower MAE for both because predicting exactly zero is usually right. The
   RMSE gain over the baseline is real but probably comes from hedging with small values rather
-  than from locating rain. The number of rainy hours in this validation window was not read back from the store.
-- Gains for temperature (2.7%) are small, and humidity MAE (11.77) is again no better than naive
+  than from locating rain. The number of rainy hours in this validation window was not read back
+  from the store.
+- Gains for temperature (2.7%) are small, and humidity MAE (11.78) is again no better than naive
   (11.53), although its RMSE and R² are.
-- UV is nearly solved by the baseline (R² 0.991); Random Forest adds a small 8.7% RMSE gain.
+- UV is nearly solved by the baseline (R² 0.991); Random Forest adds a small 9% RMSE gain.
 - Wind speed is the weakest of the continuous targets (R² 0.17 for the champion), and SARIMAX is
   the champion for it. SARIMAX is otherwise the weakest family: it loses to the baseline on
   temperature, humidity and UV.
 - Because the champion is chosen on the validation window, these scores are optimistic. There is
-  no separate untouched test period.
+  no separate untouched test period. The live check in 7.4 is the first independent evidence,
+  and it is mixed: better than naive for AQI and wind speed, worse for temperature and wind v.
 
 ## 6. Explainability
 
 SHAP is computed in every training run: TreeSHAP for Random Forest, LinearSHAP for Ridge and the
-additive SARIMAX terms, GradientSHAP for the LSTM. Top features of the champions in the
-15 December run (mean absolute SHAP):
+additive SARIMAX terms, GradientSHAP for the LSTM. Top features of the champions in the v2 run
+(mean absolute SHAP):
 
 | Metric | Champion | Strongest features |
 |---|---|---|
 | AQI | Ridge | 24-h change in PM2.5, season (`doy_cos`), 24-h change in AQI, ozone |
 | Temperature | Ridge | season, temperature 48 h earlier, 24-h change in temperature, hour of day |
 | Humidity | Ridge | ozone, season, current humidity, humidity 1 h earlier |
-| UV index | Random Forest | 24-h change in UV, UV 48 h earlier, current UV, 3-h change in UV |
+| UV index | Random Forest | 24-h change in UV, current UV, UV 48 h earlier, hour of day |
 | Wind speed | SARIMAX | its error-memory term, then hour-versus-week and day-versus-week terms |
 | Wind u | LSTM | season, current wind u, wind speed, pressure |
 | Wind v | Ridge | season, current wind v, hour of day, wind v 1 h earlier |
@@ -176,30 +193,33 @@ Design: Forecast → Alert → Drift → Report (conditional) as nodes of one La
 state is saved to the Forecast Ledger (`ledger_state`) between runs. A failing agent is logged and
 the others still run. All forecasts, decisions, LLM calls, failures and drift events are stored.
 
-The alert and drift figures in 7.1 and 7.2 are a **back-test** of the deployed model (v1, trained
-on 15 December from the Hopsworks data) over the last 59 days, produced by the *Evaluate agents*
-workflow. Live operation (7.3 and 7.4) covers only the first hours after deployment
-([full tables](AGENT_EVALUATION.md)).
+The alert and drift figures in 7.1 and 7.2 are a **back-test** of the deployed model (v2, see
+section 5) over 60 days, 16 October to 16 December 2026, produced by the *Evaluate agents*
+workflow at 19:28 UTC on 15 December. Live operation (7.3 and 7.4) covers the first ten hours
+after deployment ([full tables](AGENT_EVALUATION.md)). Back-tests use forecasts regenerated for
+the past, and the champions were chosen on the same window, so they are somewhat optimistic.
 
 ### 7.1 Alert quality
 
 | Hazard | Observed days | Precision | Recall | Naive precision / recall |
 |---|---|---|---|---|
-| Air pollution | 39 | 79% | 87% | 85% / 85% |
+| Air pollution | 40 | 80% | 88% | 85% / 85% |
 | UV | 28 | 93% | 96% | 93% / 96% |
 | Dry air | 6 | none raised | 0% | 17% / 17% |
 | Heat | 0 | none raised | n/a | 0% / n/a |
 | Rain possible | 6 | 100% | 33% | 50% / 50% |
-| **All** | 79 | **85%** | **80%** | 79% / 81% |
+| **All** | 80 | **85%** | **80%** | 79% / 81% |
 
 The model-based alerts are more precise overall than alerts built from yesterday's values (85%
 against 79%) and about as complete (80% against 81%). The overall figure hides a split: for the
 two frequent hazards, air pollution and UV, the model is no better than the naive rule. Its edge
 comes from rain, where it is right whenever it speaks but misses two days in three. Both are poor
 for **extremes**: regression models trained on squared error smooth peaks, so dry-air and rain
-days are missed, and no dry-air alert was raised in 59 days. Quantile forecasts for the alert
-thresholds are the natural next step. Cold, heavy rain, daily rainfall, humid heat and strong wind
-did not occur, and heat did not occur in this window, so their quality is unmeasured.
+days are missed, and no dry-air alert was raised in 60 days. Where the model alerts correctly it
+also gets the severity right (89% for air pollution, 100% for rain and UV). Quantile forecasts
+for the alert thresholds are the natural next step. Cold, heavy rain, daily rainfall, humid heat
+and strong wind did not occur, and heat did not occur in this window, so their quality is
+unmeasured. The retrained v2 changed the day counts by one from the v1 back-test, which covered a window one day shorter.
 
 Duplicate suppression: a hazard is announced when new or more severe; an episode ends after 6
 hours of absence.
@@ -230,21 +250,22 @@ in five.
 
 *Behaviour on real data* (58 daily checks, number of days each variable was flagged). Data drift:
 humidity 9, temperature 5, AQI 5, PM2.5 4, and none for precipitation, pressure, UV index or wind
-speed. Model drift: temperature 5, AQI 4, rain 3, wind u 3, humidity 2, wind v 2, and none for
+speed. Model drift: temperature 5, AQI 4, rain 3, humidity 2, wind u 2, wind v 2, and none for
 precipitation, UV index or wind speed. No single variable was flagged on more than 9 of the 58
 days (16%). The earlier local back-test, over a different 59-day window ending on 27 November,
 flagged something on 32 of 58 days and was judged too sensitive. This window is noticeably
 quieter, and pressure, which used to be flagged most, does not fire at all; part of the
 difference may simply be the weather in the two windows, so the two runs should not be read as a
 tuning result. The output lists flags per variable, so the number of days on which *any*
-variable fired is not available; it lies between 9 and 42. If the real figure is near the top, the 24-hour cool-down
-would still request an extra training run on many days, and requiring a flag to persist for 24 to
+variable fired is not available; it lies between 9 and 42. If the real figure is near the top,
+the 24-hour cool-down would still request an extra training run on many days, and requiring a flag to persist for 24 to
 48 hours would be the first change to try, tuned on a period other than this one.
 
 The trigger path (event logged, team alerted, one training request per cool-down) is covered by
-an automated test with an injected +15 °C shift. **Live, the Drift Agent has run 3 times and
-logged no drift events.** Live model drift needs 24 matured forecasts, so it has not yet been
-evaluated.
+an automated test with an injected +15 °C shift. **Live, the Drift Agent has run 8 times and
+logged no drift events.** Live model drift needs 24 matured forecasts per metric. That threshold
+has now been passed (40 matured values per metric, see 7.4), but the one metric that looks
+worrying there, humidity, had not produced an event at the time of writing.
 
 ### 7.3 LLM calls and failures
 
@@ -253,18 +274,18 @@ Groq has been live since the first deployed run (default model `openai/gpt-oss-1
 | Agent | Model | Calls logged | Succeeded | Median latency |
 |---|---|---|---|---|
 | Alert | openai/gpt-oss-120b | 1 | 1 | 819 ms |
-| Report | openai/gpt-oss-120b | 1 | 1 | 975 ms |
+| Report | openai/gpt-oss-120b | 2 | 2 | 959 ms |
 
-Both logged requests succeeded; no rate limit, timeout, authentication error or rejected
-(`invalid_output`) reply has occurred, and the fallback model and the templates have not yet been
-needed in live operation. Three runs is far too few to estimate a failure rate.
+All three logged requests succeeded; no rate limit, timeout, authentication error or rejected
+(`invalid_output`) reply has occurred, and the second model and the templates have not yet been
+needed in live operation. Three logged calls are far too few to estimate a failure rate.
 
-**The log is incomplete.** The decisions log shows the Alert Agent using LLM text twice and two
-reports published by the model, i.e. about four requests, but only two are in `llm_calls`. The
-Hopsworks job that stores that table failed for the second run, so its two entries were not
-saved (section 9). The calls themselves worked; the record of them did not. The write path now
-waits for each storage job, which should prevent a repeat, but the missing entries are not
-recoverable from the data store.
+**The log is incomplete.** The decisions log shows the Alert Agent using LLM wording twice and
+three reports published by the model, so five requests were made, but only three are in
+`llm_calls`. The Hopsworks job that stores that table failed at 09:30 UTC, and the two entries
+it carried were lost. The calls themselves worked; the record of them did not. The write path now
+waits for each storage job, and the third report was logged correctly afterwards, but the two
+missing entries are not recoverable from the data store.
 
 What automated tests with a simulated server verify: rate limits and timeouts are retried and then
 moved to a second model; authentication errors are not retried; empty, malformed or ungrounded
@@ -275,44 +296,70 @@ does not catch a correct number attached to the wrong quantity, or wrong wording
 
 ### 7.4 Live operation so far
 
-Three graph runs, 14:10 to 14:55 Asia/Karachi on 15 December 2026 (all started by hand); 720
-ledger rows; 14 decisions logged.
+Eight graph runs, from 14:10 on 15 December to 00:13 on 16 December (Asia/Karachi). The first
+four were started by hand and the last four by the self-starting chain (section 9); 1,920
+forecast-ledger rows; 34 decisions logged.
 
 | Agent | Decisions | What it did |
 |---|---|---|
-| Forecast | 3 | issued a 24-hour forecast each time |
-| Alert | 5 | found one hazard in every run and used LLM-written messages twice |
-| Drift | 3 | "no drift" each time |
-| Report | 3 | published two weather reports, both written by the model; one run needed none |
+| Forecast | 8 | issued a 24-hour forecast each time |
+| Alert | 10 | in 6 decisions one hazard was in the forecast but none was new or escalated |
+| Drift | 8 | "no drift" each time |
+| Report | 8 | published 3 reports, all written by the model; in 5 runs none was needed because one was already published that day and there was no new alert |
 
 - **Alerts:** two records, both *air unhealthy for sensitive groups* (AQI peak 119 US AQI) and
-  both marked new (14:10 and 14:28). In the third run the same hazard was still active and no new
-  alert was issued; the dashboard shows it as one continuing advisory. No later observation was
-  available yet to judge whether it was right.
-- **Failures logged:** 3, all the same: *AQICN reading is stale (observed 03:30 UTC)*. The nearest
-  station had not reported for about 5.5 hours, so the reading was discarded by the 3-hour rule
-  and the AQI came from Open-Meteo. **AQICN has therefore not contributed a live value yet.** No
-  OpenWeather failure was logged.
-- **Forecast accuracy in live operation:** not yet measurable. At the time of the evaluation no
-  forecast target hour had been observed, so the live check printed nothing. This section should
-  be regenerated after a few days.
-- **Scheduler:** the hourly and training schedules had not yet fired after the keys were added
-  (the last scheduled run was before that), so every live run so far was started manually. GitHub
-  may delay scheduled runs; it should be checked over the next day.
+  both marked new. Afterwards the same hazard stayed active and no further alert was issued; the
+  dashboard shows it as one continuing advisory.
+- **Failures logged:** 8, all the same: *AQICN reading is stale*, with observed times of 03:30,
+  09:30, 10:30 and 12:30 UTC. The nearest station had not reported for several hours each time,
+  so the 3-hour freshness rule discarded the reading and the AQI came from Open-Meteo. **AQICN has
+  therefore not contributed a live value yet.** No OpenWeather failure was logged.
+- **Forecasts checked against what happened.** 360 live forecast values have reached their target
+  hour (40 per metric, from 7 runs, all at the 24-hour horizon):
+
+| Metric | n | Live RMSE | Naive RMSE | Better than naive? |
+|---|---|---|---|---|
+| AQI | 40 | 9.583 | 12.118 | yes |
+| Temperature (°C) | 40 | 1.205 | 1.092 | no |
+| Humidity (%) | 40 | 24.984 | 30.689 | yes |
+| UV index | 40 | 0.045 | 0.049 | yes |
+| Wind speed (m/s) | 40 | 0.470 | 0.715 | yes |
+| Wind u (m/s) | 40 | 1.707 | 1.901 | yes |
+| Wind v (m/s) | 40 | 1.885 | 1.651 | no |
+| Precipitation (mm) | 40 | 0.001 | 0.000 | no (no rain fell) |
+| Rain probability | 40 | 0.000 | 0.000 | no (no rain fell) |
+
+  This is a small and badly independent sample: 40 hours from under two days, so one weather
+  pattern. The model is ahead of the naive rule for AQI and wind speed and behind it for
+  temperature and wind v. **Humidity is the concern.** Its live RMSE of 25.0 is 1.7 times the
+  validation RMSE of 14.7, above the 1.5 threshold the Drift Agent applies, although it still
+  beats the naive rule (30.7), so the whole period may simply have been unusually hard to
+  predict. The dry weather meant precipitation and rain could not be tested.
+- **Scheduler:** GitHub's own cron has been unreliable (section 8), so each hourly run now starts
+  the next one itself. Four runs started that way (16:07, 17:07, 18:07 and 19:07 UTC); the first
+  three had finished successfully when this was written and the fourth was still running.
 
 ## 8. Not yet verified
 
-- **Forecast accuracy and model drift in live operation:** no matured forecasts yet (see 7.4).
+- **Live model drift:** the Drift Agent has the data now but has not yet logged an event. Whether
+  it flags humidity, and whether the retraining request it then makes works end to end, is the
+  next thing to observe.
+- **Live accuracy** rests on 40 hours from a dry spell (7.4). It says nothing about rain, and
+  little about anything else.
 - **Failure handling in live operation:** no LLM call has failed, so retries and the second-model
   fallback have only been exercised by tests. The template fallback has been used live only
   before the key was added.
-- **AQICN:** the integration ran but was rejected as stale every time, so a *used* AQICN reading
-  has never been seen. **OpenWeather:** ran without a logged failure; its contribution to the
-  fused values has not been checked.
-- **Scheduled runs** of the hourly and training workflows (section 7.4).
+- **AQICN:** the integration ran but its reading was rejected as stale all 8 times, so a *used*
+  AQICN reading has never been seen. **OpenWeather:** ran without a logged failure; its
+  contribution to the fused values has not been checked.
+- **Scheduled runs.** GitHub's cron fired four times in about 31 hours. Three of those runs
+  failed because the secrets were not yet visible to the workflows, and the nightly training
+  fired at 15:04 UTC on 15 December, about 18 hours after its 20:30 UTC slot, and succeeded
+  (it produced model v2). The self-starting chain (section 9) has run every hour since 16:07
+  UTC. It has not yet run through a night or a failure.
 - Verified live on 15 December 2026: Hopsworks (feature groups, 730-day back-fill, registry,
-  reads from the dashboard), Groq, the GitHub Actions workflows run by hand, and the public
-  dashboard at https://karachi-weather-aqi.streamlit.app.
+  reads from the dashboard), Groq, the GitHub Actions workflows, the public dashboard at
+  https://karachi-weather-aqi.streamlit.app, and a scheduled retraining (v2).
 - The default Groq model IDs come from Groq's documentation as read on 27 November 2026; they
   worked on 15 December.
 
@@ -332,6 +379,7 @@ ledger rows; 14 decisions logged.
 | After deployment the dashboard showed no agent decisions or agent state although the runs succeeded. The Hopsworks jobs that move new rows into the offline store failed for `agent_decisions`, `ledger_state` and (once) `llm_calls` when several were started at the same moment | Every write now waits for its job, so they run one after another; the hourly job takes a few minutes longer. A *Store status* workflow reports each table's rows and last job state. The two `llm_calls` rows from the second run were lost |
 | The Hopsworks client installed in CI (5.3.0) was newer than the backend (5.2.5) | Pin the client to 5.2.x |
 | Streamlit Community Cloud defaults to Python 3.14, which the pinned packages do not support | Choose Python 3.11 in the app settings |
+| GitHub's scheduled workflows ran four times in about 31 hours instead of hourly, and the nightly training came 18 hours late | A fallback scheduler: each hourly run waits until seven minutes past the next hour and starts the next run itself, and starts training if none ran in 25 hours (a `workflow_dispatch` made with the job's own token is allowed to start a run). The cron stays as a way to restart the chain, and a repository variable stops it |
 
 ## 10. Limitations and next steps
 
