@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 
 from . import config
@@ -70,6 +71,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if ingestion_error or result["agents"]["failed_agents"] else 0
     elif args.command == "store-status":
         result = _store_status(store)
+        if os.environ.get("GITHUB_ACTIONS"):  # one annotation per table: readable without the log
+            for table, entry in result.items():
+                last = (entry.get("jobs") or [entry.get("job_error", "no job")])[-1]
+                print(f"::notice title=store {table}::rows={entry.get('rows')} last job: {last}")
     elif args.command == "eda":
         from .eda import run_eda
 
