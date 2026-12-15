@@ -135,6 +135,68 @@ def llm_summary(store: Store) -> list[str]:
     return lines
 
 
+def live_summary(store: Store) -> list[str]:
+    """What the agents actually did in live operation, from the stored logs."""
+    decisions, alerts = store.read("agent_decisions"), store.read("alerts")
+    failures, drift = store.read("failure_log"), store.read("drift_log")
+    reports, ledger = store.read("weather_reports"), store.read("forecast_ledger")
+    if decisions.empty:
+        return ["No agent decisions have been logged yet."]
+    first, last = decisions["event_time"].min(), decisions["event_time"].max()
+    lines = [f"Graph runs: **{decisions['run_id'].nunique()}**, from "
+             f"{first.tz_convert(config.TIMEZONE):%d %b %H:%M} to "
+             f"{last.tz_convert(config.TIMEZONE):%d %b %H:%M} ({config.TIMEZONE}). "
+             f"Forecast ledger: {len(ledger)} rows from {ledger['run_id'].nunique()} runs.", "",
+             "| agent | decisions | most common decision |", "|---|---|---|"]
+    for agent, rows in decisions.groupby("agent"):
+        common = rows["decision"].value_counts()
+        lines.append(f"| {agent} | {len(rows)} | {common.index[0]} ({common.iloc[0]}) |")
+
+    lines += ["", f"**Alerts issued:** {len(alerts)}."]
+    if len(alerts):
+        for (hazard, level, status), rows in alerts.groupby(["hazard", "level", "status"]):
+            lines.append(f"- {hazard}: {level} ({status}) x {len(rows)}")
+    lines += ["", f"**Weather reports published:** {len(reports)}"
+              + (f" ({', '.join(f'{s} x {n}' for s, n in reports['source'].value_counts().items())})."
+                 if len(reports) else "."),
+              f"**Drift events logged:** {len(drift)}."]
+    if len(drift):
+        for _, row in drift.sort_values("event_time").iterrows():
+            lines.append(f"- {row['event_time']:%d %b %H:%M} {row['drift_type']} drift on "
+                         f"{row['metric']} (score {row['score']:.2f} vs {row['threshold']:.2f}): "
+                         f"{row['action']}")
+
+    lines += ["", f"**Failures logged:** {len(failures)}."]
+    if len(failures):
+        short = failures.assign(error=failures["error"].str.slice(0, 90))
+        for (component, error), rows in short.groupby(["component", "error"]):
+            lines.append(f"- {component} x {len(rows)}: {error}")
+    return lines
+
+
+def matured_forecast_check(store: Store) -> list[str]:
+    """Error of live forecasts whose target hour has already been observed."""
+    ledger = store.read("forecast_ledger")
+    if ledger.empty:
+        return ["No forecasts have been issued yet."]
+    observed = observed_values(Context(store=store, run_id="evaluation", llm=None).raw())
+    rows = ledger[ledger["metric"].isin(observed.columns)].copy()
+    rows["actual"] = [observed[m].get(t, np.nan) for m, t in zip(rows["metric"], rows["target_time"])]
+    rows = rows.dropna(subset=["actual"])
+    if rows.empty:
+        return ["No live forecast has reached its target hour yet."]
+    rows["error"] = rows["forecast"] - rows["actual"]
+    rows["naive_error"] = rows["naive"] - rows["actual"]
+    lines = [f"{len(rows)} forecast values have been observed since going live "
+             f"({rows['run_id'].nunique()} runs, horizons {int(rows['horizon'].min())} to "
+             f"{int(rows['horizon'].max())} h).", "",
+             "| metric | n | RMSE | naive RMSE |", "|---|---|---|---|"]
+    for metric, group in rows.groupby("metric"):
+        lines.append(f"| {metric} | {len(group)} | {np.sqrt((group['error'] ** 2).mean()):.3f} | "
+                     f"{np.sqrt((group['naive_error'] ** 2).mean()):.3f} |")
+    return lines
+
+
 def evaluate_agents(store: Store) -> dict:
     bundle, version = load_bundle(store)
     if bundle is None:
@@ -220,7 +282,10 @@ def evaluate_agents(store: Store) -> dict:
     lines += ["", "## Wind direction", "",
               f"Mean circular error of the champion forecast for hours with wind ≥ 1 m/s: "
               f"{np.nanmean(error[windy.to_numpy()]):.1f}°.", "",
-              "## LLM calls", ""] + llm_summary(store) + [""]
+              "## LLM calls", ""] + llm_summary(store) + [
+              "", "## Live operation", ""] + live_summary(store) + [
+              "", "## Live forecasts checked against what happened", ""] \
+        + matured_forecast_check(store) + [""]
     (config.ROOT / "docs").mkdir(exist_ok=True)
     (config.ROOT / "docs" / "AGENT_EVALUATION.md").write_text("\n".join(lines), encoding="utf-8")
     return {"report": "docs/AGENT_EVALUATION.md", "alert_days": used, "drift_days": len(days),

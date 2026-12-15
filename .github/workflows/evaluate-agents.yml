@@ -1,0 +1,38 @@
+name: Evaluate agents
+
+on:
+  workflow_dispatch: # back-test plus live-operation figures for docs/AGENT_EVALUATION.md
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: ".env" # the keys are stored as secrets of this GitHub environment
+    env:
+      STORE_BACKEND: hopsworks
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_HOST: ${{ vars.HOPSWORKS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Evaluate the agents
+        run: python -m weathercast evaluate-agents
+      - name: Show the report as one annotation
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          text = Path("docs/AGENT_EVALUATION.md").read_text(encoding="utf-8")
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::notice title=AGENT_EVALUATION.md::{escaped}")
+          PY
