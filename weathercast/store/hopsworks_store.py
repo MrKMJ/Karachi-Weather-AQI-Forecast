@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -32,6 +33,10 @@ class HopsworksStore(Store):
         except ImportError as exc:
             raise RuntimeError(
                 'The Hopsworks client is not installed: pip install "hopsworks[python]"') from exc
+        # GitHub Actions sets an unset variable to "", and the client treats a present-but-empty
+        # HOPSWORKS_HOST as a real host instead of falling back to Hopsworks SaaS.
+        if not os.environ.get("HOPSWORKS_HOST", "").strip():
+            os.environ.pop("HOPSWORKS_HOST", None)
         self.project = hopsworks.login(
             host=config.HOPSWORKS_HOST or None,
             project=config.HOPSWORKS_PROJECT or None,

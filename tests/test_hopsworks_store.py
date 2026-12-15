@@ -75,3 +75,22 @@ def test_empty_registry_has_no_model(tmp_path):
     store = make_store()
     store._registry.get_models.return_value = []
     assert store.load_model(tmp_path) is None
+
+
+def test_empty_host_variable_is_removed_before_login(monkeypatch):
+    """GitHub Actions passes an unset variable as "", which the client would treat as a host."""
+    import os
+
+    import hopsworks
+
+    seen = {}
+
+    def fake_login(**kwargs):
+        seen["environ"] = os.environ.get("HOPSWORKS_HOST", "<unset>")
+        raise RuntimeError("stop after login")
+
+    monkeypatch.setenv("HOPSWORKS_HOST", "")
+    monkeypatch.setattr(hopsworks, "login", fake_login)
+    with pytest.raises(RuntimeError, match="stop after login"):
+        HopsworksStore()
+    assert seen["environ"] == "<unset>"
