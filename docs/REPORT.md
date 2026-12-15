@@ -160,7 +160,7 @@ measures 30.5° for the deployed direction forecast.
   temperature, humidity and UV.
 - Because the champion is chosen on the validation window, these scores are optimistic. There is
   no separate untouched test period. The live check in 7.4 is the first independent evidence,
-  and it is mixed: better than naive for AQI and wind speed, worse for temperature and wind v.
+  but it covers only 10 hours and is mixed: better than naive for AQI and wind speed, worse for temperature and wind v.
 
 ## 6. Explainability
 
@@ -263,9 +263,9 @@ the 24-hour cool-down would still request an extra training run on many days, an
 
 The trigger path (event logged, team alerted, one training request per cool-down) is covered by
 an automated test with an injected +15 °C shift. **Live, the Drift Agent has run 8 times and
-logged no drift events.** Live model drift needs 24 matured forecasts per metric. That threshold
-has now been passed (40 matured values per metric, see 7.4), but the one metric that looks
-worrying there, humidity, had not produced an event at the time of writing.
+logged no drift events.** Live model drift needs 24 matured forecast hours per metric. Only 10
+had matured by the evening of 15 December (see 7.4), so it could not yet judge any metric. The
+first evaluation is due at about 09:00 UTC on 16 December.
 
 ### 7.3 LLM calls and failures
 
@@ -314,37 +314,40 @@ forecast-ledger rows; 34 decisions logged.
   09:30, 10:30 and 12:30 UTC. The nearest station had not reported for several hours each time,
   so the 3-hour freshness rule discarded the reading and the AQI came from Open-Meteo. **AQICN has
   therefore not contributed a live value yet.** No OpenWeather failure was logged.
-- **Forecasts checked against what happened.** 360 live forecast values have reached their target
-  hour (40 per metric, from 7 runs, all at the 24-hour horizon):
+- **Forecasts checked against what happened.** Ten target hours have been observed so far (the
+  first run's forecasts for the afternoon and evening of 15 December). Each hour is scored once,
+  by its first forecast, the same rule the Drift Agent uses:
 
-| Metric | n | Live RMSE | Naive RMSE | Better than naive? |
+| Metric | Hours scored | Live RMSE | Naive RMSE | Better than naive? |
 |---|---|---|---|---|
-| AQI | 40 | 9.583 | 12.118 | yes |
-| Temperature (°C) | 40 | 1.205 | 1.092 | no |
-| Humidity (%) | 40 | 24.984 | 30.689 | yes |
-| UV index | 40 | 0.045 | 0.049 | yes |
-| Wind speed (m/s) | 40 | 0.470 | 0.715 | yes |
-| Wind u (m/s) | 40 | 1.707 | 1.901 | yes |
-| Wind v (m/s) | 40 | 1.885 | 1.651 | no |
-| Precipitation (mm) | 40 | 0.001 | 0.000 | no (no rain fell) |
-| Rain probability | 40 | 0.000 | 0.000 | no (no rain fell) |
+| AQI | 10 | 9.141 | 13.517 | yes |
+| Temperature (°C) | 10 | 1.064 | 0.990 | no |
+| Humidity (%) | 10 | 25.077 | 29.818 | yes |
+| UV index | 10 | 0.052 | 0.057 | yes |
+| Wind speed (m/s) | 10 | 0.450 | 0.792 | yes |
+| Wind u (m/s) | 10 | 1.633 | 1.822 | yes |
+| Wind v (m/s) | 10 | 1.754 | 1.446 | no |
+| Precipitation (mm) | 10 | 0.001 | 0.000 | no (no rain fell) |
+| Rain probability | 10 | 0.000 | 0.000 | no (no rain fell) |
 
-  This is a small and badly independent sample: 40 hours from under two days, so one weather
-  pattern. The model is ahead of the naive rule for AQI and wind speed and behind it for
-  temperature and wind v. **Humidity is the concern.** Its live RMSE of 25.0 is 1.7 times the
-  validation RMSE of 14.7, above the 1.5 threshold the Drift Agent applies, although it still
-  beats the naive rule (30.7), so the whole period may simply have been unusually hard to
-  predict. The dry weather meant precipitation and rain could not be tested.
+  Ten hours of one afternoon is a very small sample: it shows the machinery works and nothing
+  more. The model is ahead of the naive rule for AQI and wind speed and behind it for temperature
+  and wind v. **Humidity looks worth watching.** Its live RMSE of 25.1 is 1.7 times its validation
+  RMSE of 14.7, above the 1.5 threshold the Drift Agent uses, although it still beats the naive
+  rule (29.8), so the afternoon may simply have been unusually hard to predict. The drift check
+  needs 24 scored hours, so the Drift Agent cannot judge it before about 09:00 UTC on
+  16 December. The dry weather meant precipitation and rain could not be tested.
 - **Scheduler:** GitHub's own cron has been unreliable (section 8), so each hourly run now starts
   the next one itself. Four runs started that way (16:07, 17:07, 18:07 and 19:07 UTC); the first
   three had finished successfully when this was written and the fourth was still running.
 
 ## 8. Not yet verified
 
-- **Live model drift:** the Drift Agent has the data now but has not yet logged an event. Whether
-  it flags humidity, and whether the retraining request it then makes works end to end, is the
-  next thing to observe.
-- **Live accuracy** rests on 40 hours from a dry spell (7.4). It says nothing about rain, and
+- **Live model drift:** needs 24 scored hours per metric and had 10, so it cannot have fired.
+  The first evaluation is due at about 09:00 UTC on 16 December. Whether it flags humidity (live
+  RMSE 1.7 times its validation RMSE on the first 10 hours), and whether the retraining request
+  it would then make works end to end, is the next thing to observe.
+- **Live accuracy** rests on 10 hours of one afternoon (7.4). It says nothing about rain, and
   little about anything else.
 - **Failure handling in live operation:** no LLM call has failed, so retries and the second-model
   fallback have only been exercised by tests. The template fallback has been used live only

@@ -96,16 +96,16 @@ Graph runs: **8**, from 15 Dec 14:10 to 16 Dec 00:13 (Asia/Karachi). Forecast le
 
 ## Live forecasts checked against what happened
 
-360 forecast values have been observed since going live (7 runs, horizons 24 to 24 h).
+90 forecast values (one per metric and hour) have been observed since going live (1 runs, horizons 24 to 24 h).
 
-| metric | n | RMSE | naive RMSE |
+| metric | hours scored | RMSE | naive RMSE |
 |---|---|---|---|
-| aqi | 40 | 9.583 | 12.118 |
-| humidity | 40 | 24.984 | 30.689 |
-| precipitation | 40 | 0.001 | 0.000 |
-| rain | 40 | 0.000 | 0.000 |
-| temperature | 40 | 1.205 | 1.092 |
-| uv_index | 40 | 0.045 | 0.049 |
-| wind_speed | 40 | 0.470 | 0.715 |
-| wind_u | 40 | 1.707 | 1.901 |
-| wind_v | 40 | 1.885 | 1.651 |
+| aqi | 10 | 9.141 | 13.517 |
+| humidity | 10 | 25.077 | 29.818 |
+| precipitation | 10 | 0.001 | 0.000 |
+| rain | 10 | 0.000 | 0.000 |
+| temperature | 10 | 1.064 | 0.990 |
+| uv_index | 10 | 0.052 | 0.057 |
+| wind_speed | 10 | 0.450 | 0.792 |
+| wind_u | 10 | 1.633 | 1.822 |
+| wind_v | 10 | 1.754 | 1.446 |
