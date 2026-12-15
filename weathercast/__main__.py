@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("store-status", help="print row counts (and Hopsworks job states) per table")
     commands.add_parser("eda", help="write EDA figures and summary to docs/")
     commands.add_parser("evaluate-agents", help="back-test alerts and drift for the report")
+    commands.add_parser("training-report", help="print the stored training results as Markdown")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -79,6 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         from .eda import run_eda
 
         result = run_eda(store)
+    elif args.command == "training-report":
+        from .training_report import training_report
+
+        text = training_report(store)
+        print(text)
+        if os.environ.get("GITHUB_ACTIONS"):  # one annotation: readable without the log
+            escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::notice title=training-report::{escaped}")
+        return 0
     else:
         from .evaluate import evaluate_agents
 

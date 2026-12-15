@@ -1,0 +1,28 @@
+name: Training report
+
+on:
+  workflow_dispatch: # prints the stored training results (section 5 of the report)
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ".env" # the keys are stored as secrets of this GitHub environment
+    env:
+      STORE_BACKEND: hopsworks
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_HOST: ${{ vars.HOPSWORKS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Print the training results
+        run: python -m weathercast training-report

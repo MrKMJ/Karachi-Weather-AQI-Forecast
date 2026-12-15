@@ -40,3 +40,13 @@ def test_agent_evaluation_report(store, tmp_path, monkeypatch):
     assert "## Alert quality" in text and "injected shifts" in text
     assert load_bundle(store)[1] == 1
     assert isinstance(pd.Timestamp(load_bundle(store)[0]["train_end"]), pd.Timestamp)
+
+
+def test_training_report_lists_champions_and_features(store):
+    from weathercast.training_report import training_report
+
+    run_training(store, families=[RidgeForecaster()], validation_days=20, with_shap=True)
+    text = training_report(store)
+    assert "Validation RMSE" in text and "| temperature |" in text
+    assert "**" in text  # a champion is marked
+    assert "Strongest features" in text
