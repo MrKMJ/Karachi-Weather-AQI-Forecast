@@ -1,0 +1,30 @@
+name: Store status
+
+on:
+  workflow_dispatch: # row counts and Hopsworks job states, to check what the pipeline wrote
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ".env" # the keys are stored as secrets of this GitHub environment
+    env:
+      STORE_BACKEND: hopsworks
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_HOST: ${{ vars.HOPSWORKS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Print the status of every table
+        run: python -m weathercast store-status

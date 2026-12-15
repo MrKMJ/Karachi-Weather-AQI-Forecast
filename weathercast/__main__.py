@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--mode", choices=["hourly", "daily"], default="hourly")
         sub.add_argument("--train-on-request", action="store_true",
                          help="train immediately if the Drift Agent queues a request (local use)")
+    commands.add_parser("store-status", help="print row counts (and Hopsworks job states) per table")
     commands.add_parser("eda", help="write EDA figures and summary to docs/")
     commands.add_parser("evaluate-agents", help="back-test alerts and drift for the report")
     args = parser.parse_args(argv)
@@ -67,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, default=str))
         # Fail the job (so it is visible in CI) when a stage broke.
         return 1 if ingestion_error or result["agents"]["failed_agents"] else 0
+    elif args.command == "store-status":
+        result = _store_status(store)
     elif args.command == "eda":
         from .eda import run_eda
 
@@ -77,6 +80,32 @@ def main(argv: list[str] | None = None) -> int:
         result = evaluate_agents(store)
     print(json.dumps(result, indent=2, default=str))
     return 0
+
+
+def _store_status(store) -> dict:
+    """Row count per table, plus the latest materialisation runs on Hopsworks."""
+    from .store.schemas import TABLES
+
+    report = {}
+    for name in TABLES:
+        entry = {}
+        try:
+            rows = store.read(name, fresh=True)
+            entry["rows"] = len(rows)
+            if len(rows) and "event_time" in rows:
+                entry["newest"] = str(rows["event_time"].max())
+        except Exception as exc:  # noqa: BLE001 - report every table, whatever its state
+            entry["read_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+        project = getattr(store, "project", None)
+        if project is not None:
+            try:
+                job = project.get_jobs_api().get_job(f"weathercast_{name}_1_offline_fg_materialization")
+                runs = sorted(job.get_executions() or [], key=lambda e: e.submission_time or "")
+                entry["jobs"] = [f"{r.state}/{r.final_status} at {r.submission_time}" for r in runs[-3:]]
+            except Exception as exc:  # noqa: BLE001
+                entry["job_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        report[name] = entry
+    return report
 
 
 def _train_queued(store, reason: str) -> dict:
