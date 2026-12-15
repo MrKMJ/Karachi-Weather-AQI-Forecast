@@ -5,7 +5,7 @@ probability, humidity, UV index, wind speed and direction) with an automated fea
 four model families, and a LangGraph layer of four agents that forecast, raise alerts, write a
 news-style report and watch for drift.
 
-- **Dashboard:** _add the public URL here after deploying (see "Deploy")_
+- **Dashboard:** https://karachi-weather-aqi.streamlit.app
 - **Report:** [docs/REPORT.md](docs/REPORT.md) · [EDA](docs/EDA.md) ·
   [agent evaluation](docs/AGENT_EVALUATION.md)
 
@@ -84,7 +84,7 @@ written against client 5.2). If the login fails with a version error, pin
 ## Deploy
 
 1. **Push** this repository to GitHub.
-2. **Add secrets** under *Settings → Secrets and variables → Actions*: `HOPSWORKS_API_KEY`,
+2. **Add secrets** under *Settings → Secrets and variables → Actions* (repository secrets, or secrets of an environment named `.env`, which the workflows use): `HOPSWORKS_API_KEY`,
    `HOPSWORKS_PROJECT`, `OPENWEATHER_API_KEY`, `AQICN_TOKEN`, `GROQ_API_KEY` and optionally
    `TEAM_WEBHOOK_URL`. Add the repository *variable* `HOPSWORKS_HOST` only if your account is not
    on the default host.
