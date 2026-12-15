@@ -28,11 +28,20 @@ jobs:
           pip install -r requirements.txt
       - name: Evaluate the agents
         run: python -m weathercast evaluate-agents
-      - name: Show the report as one annotation
+      - name: Show the report as annotations
         run: |
           python - <<'PY'
           from pathlib import Path
+          # GitHub cuts an annotation at about 4,000 characters, so the report goes out in parts.
           text = Path("docs/AGENT_EVALUATION.md").read_text(encoding="utf-8")
-          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::notice title=AGENT_EVALUATION.md::{escaped}")
+          parts, current = [], ""
+          for line in text.splitlines(keepends=True):
+              if len(current) + len(line) > 3000:
+                  parts.append(current)
+                  current = ""
+              current += line
+          parts.append(current)
+          for number, part in enumerate(parts, 1):
+              escaped = part.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title=AGENT_EVALUATION.md part {number} of {len(parts)}::{escaped}")
           PY
