@@ -71,6 +71,48 @@ def test_failed_write_is_reported_and_kept_for_retry():
     assert "failure_log" in store._pending
 
 
+def test_failed_materialisation_job_is_retried(monkeypatch):
+    from weathercast.store import hopsworks_store
+
+    monkeypatch.setattr(hopsworks_store.time, "sleep", lambda seconds: None)
+    store = make_store()
+    group = create_autospec(FeatureGroup, instance=True)
+    store.features.get_or_create_feature_group.return_value = group
+    group.insert.side_effect = [RuntimeError("The Hopsworks Job failed, use the UI"),
+                                RuntimeError("The Hopsworks Job failed, use the UI"), None]
+    store.upsert("failure_log", row())
+    store.flush()
+    assert group.insert.call_count == 3 and not store._pending
+
+
+def test_materialisation_job_failing_every_time_is_reported(monkeypatch):
+    from weathercast.store import hopsworks_store
+
+    monkeypatch.setattr(hopsworks_store.time, "sleep", lambda seconds: None)
+    store = make_store()
+    group = create_autospec(FeatureGroup, instance=True)
+    store.features.get_or_create_feature_group.return_value = group
+    group.insert.side_effect = RuntimeError("The Hopsworks Job failed, use the UI")
+    store.upsert("failure_log", row())
+    with pytest.raises(RuntimeError, match="failure_log"):
+        store.flush()
+    assert group.insert.call_count == hopsworks_store.WRITE_ATTEMPTS and "failure_log" in store._pending
+
+
+def test_other_write_errors_are_not_retried(monkeypatch):
+    from weathercast.store import hopsworks_store
+
+    monkeypatch.setattr(hopsworks_store.time, "sleep", lambda seconds: None)
+    store = make_store()
+    group = create_autospec(FeatureGroup, instance=True)
+    store.features.get_or_create_feature_group.return_value = group
+    group.insert.side_effect = RuntimeError("quota exceeded")
+    store.upsert("failure_log", row())
+    with pytest.raises(RuntimeError):
+        store.flush()
+    assert group.insert.call_count == 1
+
+
 def test_empty_registry_has_no_model(tmp_path):
     store = make_store()
     store._registry.get_models.return_value = []

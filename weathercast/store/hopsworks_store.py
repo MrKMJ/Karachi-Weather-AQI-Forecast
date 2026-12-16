@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +22,8 @@ PREFIX = "weathercast_"
 # launched at the same time sometimes fail (seen for agent_decisions, ledger_state and
 # llm_calls), so every write waits for its job and the jobs run one after another.
 WAIT_FOR = set(TABLES)
+WRITE_ATTEMPTS = 3  # a failed materialisation job is retried (see _write)
+RETRY_PAUSE_S = 30
 # Messages that mean "this feature group has no materialised data yet".
 EMPTY_MARKERS = ("no data", "hasn't been materialized", "has not been materialized",
                  "no hudi", "not a hudi table", "path does not exist", "no commits")
@@ -79,7 +82,18 @@ class HopsworksStore(Store):
             stream=True,
             statistics_config=False,
         )
-        group.insert(rows, write_options={"wait_for_job": table in WAIT_FOR})
+        for attempt in range(1, WRITE_ATTEMPTS + 1):
+            try:
+                group.insert(rows, write_options={"wait_for_job": table in WAIT_FOR})
+                return
+            except Exception as exc:  # noqa: BLE001 - only a failed materialisation job is retried
+                # Seen live: the Hudi job sometimes dies in its metadata table (an index-out-of-
+                # bounds error in the column statistics) and a new job on the same rows succeeds.
+                if "Job failed" not in str(exc) or attempt == WRITE_ATTEMPTS:
+                    raise
+                log.warning("Materialisation job for %s failed (attempt %d of %d); retrying: %s",
+                            table, attempt, WRITE_ATTEMPTS, exc)
+                time.sleep(RETRY_PAUSE_S)
 
     # -- model registry --------------------------------------------------------------
     @property
