@@ -68,6 +68,11 @@ def main(argv: list[str] | None = None) -> int:
         if pending and args.train_on_request:
             result["training"] = _train_queued(store, pending)
         print(json.dumps(result, indent=2, default=str))
+        if os.environ.get("GITHUB_ACTIONS"):  # say why in an annotation, readable without the log
+            if ingestion_error:
+                print(f"::error title=ingestion failed::{_one_line(f'{type(ingestion_error).__name__}: {ingestion_error}')}")
+            for agent in result["agents"]["failed_agents"]:
+                print(f"::error title=agent failed::{_one_line(str(agent))}")
         # Fail the job (so it is visible in CI) when a stage broke.
         return 1 if ingestion_error or result["agents"]["failed_agents"] else 0
     elif args.command == "store-status":
@@ -76,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
             for table, entry in result.items():
                 last = (entry.get("jobs") or [entry.get("job_error", "no job")])[-1]
                 print(f"::notice title=store {table}::rows={entry.get('rows')} last job: {last}")
+            failures = store.read("failure_log", fresh=True)
+            if not failures.empty:
+                for _, row in failures.sort_values("event_time").tail(12).iterrows():
+                    print(f"::notice title=failure {row['event_time']:%m-%d %H:%M} {row['component']}::"
+                          f"{_one_line(str(row['error']))}")
     elif args.command == "eda":
         from .eda import run_eda
 
@@ -95,6 +105,12 @@ def main(argv: list[str] | None = None) -> int:
         result = evaluate_agents(store)
     print(json.dumps(result, indent=2, default=str))
     return 0
+
+
+def _one_line(text: str, limit: int = 600) -> str:
+    """Make text safe for a GitHub workflow command (a single line, escaped)."""
+    text = " ".join(text.split())[:limit]
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def _store_status(store) -> dict:
