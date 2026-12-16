@@ -77,17 +77,25 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if ingestion_error or result["agents"]["failed_agents"] else 0
     elif args.command == "store-status":
         result = _store_status(store)
-        if os.environ.get("GITHUB_ACTIONS"):  # one annotation per table: readable without the log
-            for table, entry in result.items():
-                last = (entry.get("jobs") or [entry.get("job_error", "no job")])[-1]
-                print(f"::notice title=store {table}::rows={entry.get('rows')} last job: {last}")
-                if entry.get("failed_log"):
-                    print(f"::notice title=failed job {table}::{_one_line(entry['failed_log'], 1800)}")
+        if os.environ.get("GITHUB_ACTIONS"):
+            # GitHub shows at most 10 notices per step, so each group is one multi-line notice.
+            def notice(title: str, body: str) -> None:
+                escaped = body.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                print(f"::notice title={title}::{escaped}")
+
+            notice("store tables", "\n".join(
+                f"{table}: rows={entry.get('rows')} last job: "
+                f"{(entry.get('jobs') or [entry.get('job_error', 'no job')])[-1]}"
+                for table, entry in result.items()))
+            logs = [f"[{table}] {entry['failed_log']}" for table, entry in result.items()
+                    if entry.get("failed_log")]
+            if logs:
+                notice("failed job logs", "\n\n".join(line[:1500] for line in logs))
             failures = store.read("failure_log", fresh=True)
             if not failures.empty:
-                for _, row in failures.sort_values("event_time").tail(12).iterrows():
-                    print(f"::notice title=failure {row['event_time']:%m-%d %H:%M} {row['component']}::"
-                          f"{_one_line(str(row['error']))}")
+                notice("recent failures", "\n".join(
+                    f"{row['event_time']:%m-%d %H:%M} {row['component']}: {' '.join(str(row['error']).split())[:200]}"
+                    for _, row in failures.sort_values("event_time").tail(15).iterrows()))
     elif args.command == "eda":
         from .eda import run_eda
 
