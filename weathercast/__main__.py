@@ -81,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
             for table, entry in result.items():
                 last = (entry.get("jobs") or [entry.get("job_error", "no job")])[-1]
                 print(f"::notice title=store {table}::rows={entry.get('rows')} last job: {last}")
+                if entry.get("failed_log"):
+                    print(f"::notice title=failed job {table}::{_one_line(entry['failed_log'], 1800)}")
             failures = store.read("failure_log", fresh=True)
             if not failures.empty:
                 for _, row in failures.sort_values("event_time").tail(12).iterrows():
@@ -113,6 +115,19 @@ def _one_line(text: str, limit: int = 600) -> str:
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
+def _job_log_tail(execution, lines: int = 25) -> str:
+    """The end of a failed Hopsworks job's error log (or why it could not be read)."""
+    try:
+        out_path, err_path = execution.download_logs()
+        for path in (err_path, out_path):
+            if path and os.path.getsize(path):
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    return f"{execution.submission_time}: " + " / ".join(handle.read().splitlines()[-lines:])
+        return f"{execution.submission_time}: logs are empty"
+    except Exception as exc:  # noqa: BLE001 - diagnostics must never break the status report
+        return f"{execution.submission_time}: could not read logs ({type(exc).__name__}: {str(exc)[:150]})"
+
+
 def _store_status(store) -> dict:
     """Row count per table, plus the latest materialisation runs on Hopsworks."""
     from .store.schemas import TABLES
@@ -133,6 +148,9 @@ def _store_status(store) -> dict:
                 job = project.get_jobs_api().get_job(f"weathercast_{name}_1_offline_fg_materialization")
                 runs = sorted(job.get_executions() or [], key=lambda e: e.submission_time or "")
                 entry["jobs"] = [f"{r.state}/{r.final_status} at {r.submission_time}" for r in runs[-3:]]
+                failed = [r for r in runs if str(r.final_status).upper() == "FAILED"]
+                if failed:
+                    entry["failed_log"] = _job_log_tail(failed[-1])
             except Exception as exc:  # noqa: BLE001
                 entry["job_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         report[name] = entry
